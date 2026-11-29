@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  computePocketBalances, projectedBalances, totalCash, debtRemaining,
+  receivableRemaining, replayInvestments, investmentMetrics, cashFlow, netWorth,
+  investmentValueSeries
+} from '../js/finance.js';
+import { UNITS_SCALE } from '../js/config.js';
+
+const pockets = [
+  { id: 'cash', name: 'Utama' },
+  { id: 'savings', name: 'Tabungan' }
+];
+
+const tx = (id, type, amount, pocket_id, extra = {}) => ({
+  id, type, amount: BigInt(amount), pocket_id, date: '2026-01-15T12:00:00Z',
+  created_at: `2026-01-15T12:00:0${id.slice(-1)}Z`, ...extra
+});
+
+test('pemasukan menambah, pengeluaran mengurangi saldo kantong', () => {
+  const rows = [tx('t1', 'income', 1000000, 'cash'), tx('t2', 'expense', 250000, 'cash')];
+  const balances = computePocketBalances(pockets, rows);
+  assert.equal(balances.get('cash'), 750000n);
+  assert.equal(totalCash(balances), 750000n);
+});
+
+test('transfer tidak mengubah total kas', () => {
+  const rows = [tx('t1', 'income', 1000000, 'cash'), tx('t2', 'transfer', 400000, 'cash', { to_pocket_id: 'savings' })];
+  const balances = computePocketBalances(pockets, rows);
+  assert.equal(balances.get('cash'), 600000n);
+  assert.equal(balances.get('savings'), 400000n);
+  assert.equal(totalCash(balances), 1000000n);
+});
+
+test('utang bukan pemasukan, pembayaran utang bukan pengeluaran', () => {
+  const rows = [
+    tx('t1', 'debt_disburse', 5000000, 'cash'),
+    tx('t2', 'debt_payment', 1000000, 'cash')
+  ];
+  const balances = computePocketBalances(pockets, rows);
+  assert.equal(balances.get('cash'), 4000000n);
+  const flow = cashFlow(rows, new Date('2026-01-01'), new Date('2026-01-31'));
+  assert.equal(flow.income, 0n);
+  assert.equal(flow.expense, 0n);
+});
+
+test('piutang mengurangi kas, penerimaan menambah kas', () => {
+  const rows = [
+    tx('t1', 'income', 3000000, 'cash'),
+    tx('t2', 'receivable_disburse', 2000000, 'cash'),
+    tx('t3', 'receivable_payment', 500000, 'cash')
+  ];
+  const balances = computePocketBalances(pockets, rows);
+  assert.equal(balances.get('cash'), 1500000n);
+});
+
+test('investasi: beli memindahkan kas, jual menghitung realized profit', () => {
+  const units = 2n * UNITS_SCALE;
+  const ledger = [
+    tx('t1', 'income', 10000000, 'cash'),
+    tx('t2', 'invest_buy', 5000000, 'cash'),
+    { ...tx('t3', 'invest_sell', 7000000, 'cash', { created_at: '2026-02-15T12:00:00Z' }), date: '2026-02-15T12:00:00Z' }
+  ];
+  const investmentTx = [
+    {
+      id: 'i1', investment_id: 'inv', type: 'buy', units_scaled: units, price: 2500000n,
+      amount: 5000000n, date: '2026-01-15T12:00:00Z', created_at: '2026-01-15T12:00:00Z'
+    },
+    {
+      id: 'i2', investment_id: 'inv', type: 'sell', units_scaled: units, price: 3500000n,
+      amount: 7000000n, date: '2026-02-15T12:00:00Z', created_at: '2026-02-15T12:00:00Z'
+    }
+  ];
+  const balances = computePocketBalances(pockets, ledger);
+  assert.equal(balances.get('cash'), 12000000n);
+  const pos = replayInvestments(investmentTx).get('inv');
+  assert.equal(pos.unitsScaled, 0n);
+  assert.equal(investmentMetrics(pos, 3500000n).realized, 2000000n);
+});
+
+test('validasi menolak saldo negatif', () => {
+  const candidate = tx('new', 'expense', 2000000, 'cash');
+  assert.throws(
+    () => projectedBalances(pockets, [tx('t1', 'income', 1000000, 'cash')], candidate),
+    /Saldo pocket tidak mencukupi/
+  );
+  assert.doesNotThrow(() => projectedBalances(
+    pockets, [tx('t1', 'income', 1000000, 'cash')], candidate, { allowNegative: true }
+  ));
+});
+
+test('sisa utang dan piutang dihitung dari pembayaran', () => {
+  const debt = { id: 'd1', principal: 5000000n };
+  const receivable = { id: 'r1', principal: 3000000n };
+  assert.equal(debtRemaining(debt, [{ debt_id: 'd1', amount: 1500000n }]), 3500000n);
+  assert.equal(receivableRemaining(receivable, [{ receivable_id: 'r1', amount: 3000000n }]), 0n);
+});
+
+test('grafik perkembangan investasi memakai unit dan harga yang tercatat', () => {
+  const investmentTx = [
+    { id: 'i1', investment_id: 'inv', type: 'buy', units_scaled: UNITS_SCALE, price: 1000n, amount: 1000n, date: '2026-01-10T12:00:00Z' },
+    { id: 'i2', investment_id: 'inv', type: 'price', units_scaled: 0n, price: 1500n, amount: 0n, date: '2026-02-10T12:00:00Z' }
+  ];
+  const series = investmentValueSeries(
+    investmentTx,
+    [{ id: 'inv', current_price: 1500n }],
+    new Date('2026-01-01'), new Date('2026-12-31'), 'year'
+  );
+  assert.equal(series.labels.length, 12);
+  assert.equal(series.values[0], 1000);
+  assert.equal(series.values[1], 1500);
+});
+
+test('net worth = kas + investasi + piutang - utang', () => {
+  const balances = computePocketBalances(pockets, [tx('t1', 'income', 10000000, 'cash')]);
+  const worth = netWorth({
+    cash: totalCash(balances),
+    investments: [{ id: 'inv', current_price: 2000n, position: { unitsScaled: UNITS_SCALE, costBasis: 1500n, realized: 100n, avgCost: 1500n } }],
+    debts: [{ id: 'd1', principal: 4000000n }],
+    debtPayments: [],
+    receivables: [{ id: 'r1', principal: 2000000n }],
+    receivablePayments: []
+  });
+  assert.equal(worth.total, 8002000n);
+});

@@ -1,0 +1,98 @@
+-- Jalankan setelah policies.sql.
+create or replace function public.recalculate_pocket_balances()
+returns void language plpgsql security invoker set search_path = public as $$
+begin
+  update public.pockets p
+     set balance = coalesce((
+           select sum(case
+             when t.type in ('income','debt_disburse','receivable_payment','invest_sell') then t.amount
+             when t.type in ('expense','debt_payment','receivable_disburse','invest_buy') then -t.amount
+             when t.type = 'transfer' and t.to_pocket_id = p.id then t.amount
+             when t.type = 'transfer' and t.pocket_id = p.id then -t.amount
+             else 0
+           end)::bigint
+             from public.transactions t
+            where t.user_id = auth.uid()
+              and (t.pocket_id = p.id or t.to_pocket_id = p.id)
+         ), 0::bigint),
+         updated_at = now()
+   where p.user_id = auth.uid();
+
+  if exists (
+    select 1
+      from public.pockets p
+     where p.user_id = auth.uid()
+       and p.balance < 0
+       and not coalesce((
+             select pr.allow_negative
+               from public.profiles pr
+              where pr.id = auth.uid()
+           ), false)
+  ) then
+    raise exception 'Saldo pocket tidak mencukupi.';
+  end if;
+end $$;
+
+create or replace function public.apply_financial_changes(p_changes jsonb)
+returns boolean language plpgsql security invoker set search_path = public as $$
+declare
+  v_table text;
+  v_ids jsonb;
+  v_rows jsonb;
+  v_row jsonb;
+  v_id uuid;
+  allowed text[] := array[
+    'pockets','categories','transactions','debts','receivables',
+    'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers'
+  ];
+begin
+  if auth.uid() is null then
+    raise exception 'Sesi tidak valid. Silakan masuk kembali.';
+  end if;
+
+  for v_table, v_ids in
+    select key, value
+      from jsonb_each(coalesce(p_changes->'deletes', '{}'::jsonb))
+  loop
+    if not (v_table = any(allowed)) then
+      raise exception 'Tabel tidak diizinkan: %', v_table;
+    end if;
+    for v_id in
+      select value::uuid
+        from jsonb_array_elements_text(v_ids)
+    loop
+      execute format('delete from public.%I where id = $1 and user_id = auth.uid()', v_table) using v_id;
+    end loop;
+  end loop;
+
+  for v_table, v_rows in
+    select key, value
+      from jsonb_each(coalesce(p_changes->'puts', '{}'::jsonb))
+  loop
+    if not (v_table = any(allowed)) then
+      raise exception 'Tabel tidak diizinkan: %', v_table;
+    end if;
+    for v_row in
+      select value
+        from jsonb_array_elements(v_rows)
+    loop
+      if (v_row->>'user_id') is null or (v_row->>'user_id')::uuid <> auth.uid() then
+        raise exception 'Data bukan milik pengguna ini.';
+      end if;
+      v_id := (v_row->>'id')::uuid;
+      execute format('delete from public.%I where id = $1 and user_id = auth.uid()', v_table) using v_id;
+      execute format(
+        'insert into public.%I select * from jsonb_populate_record(null::public.%I, $1)',
+        v_table, v_table
+      ) using v_row;
+    end loop;
+  end loop;
+
+  perform public.recalculate_pocket_balances();
+  return true;
+end $$;
+
+revoke all on function public.recalculate_pocket_balances() from public;
+revoke all on function public.apply_financial_changes(jsonb) from public;
+grant execute on function public.recalculate_pocket_balances() to authenticated;
+grant execute on function public.apply_financial_changes(jsonb) to authenticated;

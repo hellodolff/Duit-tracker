@@ -1,0 +1,232 @@
+import { db } from './db.js';
+import { appCtx, iconBox, sectionHead } from './ui.js';
+import { INVESTMENT_TYPES } from './constants.js';
+import { UNITS_SCALE } from './config.js';
+import {
+  uuid, nowISO, escapeHtml, icon, formatIDR, formatUnits, parseRupiah, parseUnits,
+  roundDiv, formatDate, dateKey, dayLabel, openSheet, closeSheet, confirmDialog, toast, refreshIcons
+} from './utils.js';
+import { projectedBalances, replayInvestments, investmentMetrics } from './finance.js';
+
+const S = () => appCtx.state;
+const user = () => S().user;
+const dateValue = (iso) => (iso ? new Date(iso).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10));
+const isoFromDate = (value) => new Date(`${value}T12:00:00`).toISOString();
+
+function field(label, control) {
+  return `<div class="field"><label>${escapeHtml(label)}</label>${control}</div>`;
+}
+
+function moneyInput(value = '', name = 'price') {
+  return `<input class="input input-money" name="${name}" inputmode="numeric" autocomplete="off" placeholder="0" value="${value ? formatIDR(value) : ''}">`;
+}
+
+function pocketOptions(selected = '') {
+  return `<select class="select" name="pocket_id">
+    ${S().pockets.map((p) => `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${escapeHtml(p.name)} · ${formatIDR(p.balance || 0n)}</option>`).join('')}
+  </select>`;
+}
+
+function bindForm(content, handler) {
+  const form = content.querySelector('form');
+  const error = content.querySelector('[data-error]');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (error) error.textContent = '';
+    const button = form.querySelector('button[type="submit"]');
+    const label = button?.textContent;
+    if (button) { button.disabled = true; button.textContent = 'Menyimpan…'; }
+    try {
+      await handler(new FormData(form));
+    } catch (err) {
+      if (error) error.textContent = err.message || 'Terjadi kesalahan.';
+      else toast(err.message || 'Terjadi kesalahan.', 'error');
+    } finally {
+      if (button) { button.disabled = false; button.textContent = label; }
+    }
+  });
+  content.querySelectorAll('.input-money').forEach((input) => {
+    input.addEventListener('input', () => {
+      const digits = input.value.replace(/\D/g, '');
+      input.value = digits ? formatIDR(digits) : '';
+    });
+  });
+  refreshIcons(content);
+}
+
+async function done(message) {
+  closeSheet();
+  await appCtx.refresh();
+  toast(message, 'success');
+}
+
+function positionOf(investmentId) {
+  const map = replayInvestments(S().investmentTx);
+  return map.get(investmentId) || { unitsScaled: 0n, costBasis: 0n, realized: 0n, avgCost: 0n };
+}
+
+export function openInvestmentForm(id = null) {
+  const item = id ? S().investments.find((i) => i.id === id) : null;
+  const html = `
+    <div class="sheet-head"><div><h2>${item ? 'Ubah aset' : 'Tambah aset investasi'}</h2><p>Harga diperbarui manual oleh kamu.</p></div></div>
+    <form>
+      ${field('Nama aset', `<input class="input" name="name" maxlength="60" required value="${escapeHtml(item?.name || '')}" placeholder="Contoh: BBCA">`)}
+      ${field('Jenis investasi', `<select class="select" name="type">${INVESTMENT_TYPES.map((t) => `<option value="${t.id}" ${t.id === (item?.type || 'stock') ? 'selected' : ''}>${t.name}</option>`).join('')}</select>`)}
+      ${field('Harga saat ini per unit (Rp)', moneyInput(item?.current_price || ''))}
+      ${field('Catatan', `<input class="input" name="note" maxlength="80" value="${escapeHtml(item?.note || '')}" placeholder="Opsional">`)}
+      <div class="form-error" data-error></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-sheet">Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>`;
+  openSheet(html, {
+    onMount(content) {
+      bindForm(content, async (data) => {
+        const name = (data.get('name') || '').trim();
+        const price = parseRupiah(data.get('price'));
+        if (!name) throw new Error('Nama aset wajib diisi.');
+        if (price <= 0n) throw new Error('Harga saat ini harus lebih dari 0.');
+        const row = {
+          id: item?.id || uuid(), user_id: user().id, name, type: data.get('type'),
+          current_price: price, note: (data.get('note') || '').trim(),
+          created_at: item?.created_at || nowISO(), updated_at: nowISO()
+        };
+        await db.commit({ puts: { investments: [row] }, recalc: false });
+        await done(item ? 'Aset diperbarui.' : 'Aset ditambahkan. Lanjutkan dengan pembelian.');
+      });
+    }
+  });
+}
+
+export function openInvestmentTxForm(kind, investmentId) {
+  const inv = S().investments.find((i) => i.id === investmentId);
+  if (!inv) return;
+  const position = positionOf(investmentId);
+  const labels = { buy: 'Catat pembelian', sell: 'Catat penjualan', price: 'Perbarui harga' };
+  let body = '';
+  if (kind === 'price') {
+    body = `
+      ${field('Harga baru per unit (Rp)', moneyInput(inv.current_price))}
+      ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue()}">`)}
+      ${field('Catatan', `<input class="input" name="note" maxlength="80" placeholder="Opsional">`)}`;
+  } else {
+    body = `
+      ${field('Jumlah unit', `<input class="input" name="units" inputmode="decimal" placeholder="${kind === 'sell' ? formatUnits(position.unitsScaled) : '0'}" autocomplete="off">`)}
+      ${field('Harga per unit (Rp)', moneyInput(inv.current_price))}
+      ${field(kind === 'buy' ? 'Kantong sumber' : 'Kantong penerima', pocketOptions(S().pockets[0]?.id))}
+      <div class="field-row">
+        ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue()}">`)}
+        ${field('Catatan', `<input class="input" name="note" maxlength="80" placeholder="Opsional">`)}
+      </div>
+      <div class="row-sub">${kind === 'sell' ? `Unit tersedia: ${formatUnits(position.unitsScaled)} · Modal/unit: ${formatIDR(position.avgCost || 0n)}` : `Total akan dihitung otomatis dari unit × harga.`}</div>`;
+  }
+  const html = `
+    <div class="sheet-head"><div><h2>${labels[kind]}</h2><p>${escapeHtml(inv.name)}</p></div></div>
+    <form>${body}<div class="form-error" data-error></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-sheet">Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>`;
+  openSheet(html, {
+    onMount(content) {
+      bindForm(content, async (data) => {
+        const dateRaw = data.get('date');
+        if (!dateRaw) throw new Error('Tanggal wajib diisi.');
+        const date = isoFromDate(dateRaw);
+        const note = (data.get('note') || '').trim();
+        const price = parseRupiah(data.get('price'));
+        if (price <= 0n) throw new Error('Harga per unit harus lebih dari 0.');
+        const puts = { investments: [] };
+        const txRow = {
+          id: uuid(), user_id: user().id, investment_id: inv.id, type: kind,
+          units_scaled: 0n, price, amount: 0n, date, note,
+          created_at: nowISO(), updated_at: nowISO()
+        };
+        if (kind === 'price') {
+          puts.investments.push({ ...inv, current_price: price, note: note || inv.note, updated_at: nowISO() });
+        } else {
+          const units = parseUnits(data.get('units'));
+          if (!units || units <= 0n) throw new Error('Jumlah unit harus lebih dari 0 (maksimal 6 desimal).');
+          if (kind === 'sell' && units > position.unitsScaled) throw new Error(`Unit tersedia hanya ${formatUnits(position.unitsScaled)}.`);
+          const amount = roundDiv(units * price, UNITS_SCALE);
+          if (amount <= 0n) throw new Error('Nominal transaksi terlalu kecil.');
+          const pocketId = data.get('pocket_id');
+          if (!pocketId) throw new Error('Pilih kantong.');
+          txRow.units_scaled = units;
+          txRow.amount = amount;
+          const ledger = {
+            id: uuid(), user_id: user().id, type: kind === 'buy' ? 'invest_buy' : 'invest_sell',
+            amount, category_id: null, pocket_id: pocketId, to_pocket_id: null, date,
+            note: `${kind === 'buy' ? 'Beli' : 'Jual'} ${inv.name}`, ref_id: txRow.id,
+            created_at: nowISO(), updated_at: nowISO()
+          };
+          projectedBalances(S().pockets, S().transactions, ledger, { allowNegative: !!user().allow_negative });
+          txRow.ledger_id = ledger.id;
+          puts.transactions = [ledger];
+          puts.investments.push({ ...inv, current_price: price, updated_at: nowISO() });
+        }
+        puts.investment_transactions = [txRow];
+        await db.commit({ puts, recalc: true });
+        await done(kind === 'price' ? 'Harga diperbarui.' : kind === 'buy' ? 'Pembelian tercatat.' : 'Penjualan tercatat.');
+      });
+    }
+  });
+}
+
+export function openInvestmentDetail(id) {
+  const inv = S().investments.find((i) => i.id === id);
+  if (!inv) return;
+  const position = positionOf(inv.id);
+  const metrics = investmentMetrics(position, inv.current_price);
+  const history = S().investmentTx.filter((t) => t.investment_id === inv.id).sort((a, b) => b.date.localeCompare(a.date));
+  const type = INVESTMENT_TYPES.find((t) => t.id === inv.type);
+  const html = `
+    <div class="sheet-head"><div><h2>${escapeHtml(inv.name)}</h2><p>${type?.name || 'Investasi'}${inv.note ? ` · ${escapeHtml(inv.note)}` : ''}</p></div></div>
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-label">Nilai pasar</div><div class="stat-value">${formatIDR(metrics.marketValue)}</div></div>
+      <div class="stat-card"><div class="stat-label">Modal saat ini</div><div class="stat-value">${formatIDR(metrics.costBasis)}</div></div>
+      <div class="stat-card"><div class="stat-label">Unrealized P/L</div><div class="stat-value ${metrics.unrealized >= 0n ? 'text-success' : 'text-danger'}">${formatIDR(metrics.unrealized)}</div></div>
+      <div class="stat-card"><div class="stat-label">Realized P/L</div><div class="stat-value ${metrics.realized >= 0n ? 'text-success' : 'text-danger'}">${formatIDR(metrics.realized)}</div></div>
+    </div>
+    <div class="card card-pad">
+      <div class="row-sub">Unit dimiliki</div><div style="font-weight:650">${formatUnits(metrics.unitsScaled)} unit</div>
+      <div class="row-sub mt-8">Harga per unit</div><div style="font-weight:650">${formatIDR(inv.current_price)}</div>
+      <div class="row-sub mt-8">Return</div><div style="font-weight:650" class="${metrics.returnPct >= 0 ? 'text-success' : 'text-danger'}">${metrics.returnPct.toFixed(1)}%</div>
+    </div>
+    <div class="form-actions" style="grid-template-columns:repeat(3,1fr)">
+      <button class="btn btn-primary" data-action="invest-buy" data-id="${inv.id}">${icon('plus')} Beli</button>
+      <button class="btn btn-ghost" data-action="invest-sell" data-id="${inv.id}">${icon('arrow-up-right')} Jual</button>
+      <button class="btn btn-ghost" data-action="invest-price" data-id="${inv.id}">${icon('refresh-cw')} Harga</button>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-outline" data-action="invest-edit" data-id="${inv.id}">${icon('pencil')} Ubah aset</button>
+      <button class="btn btn-danger" data-action="invest-delete" data-id="${inv.id}">${icon('trash-2')} Hapus</button>
+    </div>
+    ${sectionHead('Riwayat transaksi')}
+    <div class="card">${history.length ? history.map((t) => `
+      <div class="list-row">${iconBox(t.type === 'buy' ? 'arrow-down-left' : t.type === 'sell' ? 'arrow-up-right' : 'refresh-cw', t.type === 'buy' ? 'success' : t.type === 'sell' ? 'danger' : '')}
+        <div class="row-main"><div class="row-title">${t.type === 'buy' ? 'Pembelian' : t.type === 'sell' ? 'Penjualan' : 'Update harga'}</div>
+        <div class="row-sub">${formatDate(t.date, user().date_format)}${t.units_scaled ? ` · ${formatUnits(t.units_scaled)} unit` : ''}</div></div>
+        <div class="row-end"><div class="row-amount">${t.amount ? formatIDR(t.amount) : '—'}</div><div class="row-sub">${formatIDR(t.price)}/unit</div></div>
+      </div>`).join('') : '<div class="empty"><p>Belum ada transaksi pada aset ini.</p></div>'}</div>`;
+  openSheet(html, {
+    onMount(content) {
+      content.querySelector('[data-action="invest-buy"]').onclick = () => openInvestmentTxForm('buy', inv.id);
+      content.querySelector('[data-action="invest-sell"]').onclick = () => openInvestmentTxForm('sell', inv.id);
+      content.querySelector('[data-action="invest-price"]').onclick = () => openInvestmentTxForm('price', inv.id);
+      content.querySelector('[data-action="invest-edit"]').onclick = () => openInvestmentForm(inv.id);
+      content.querySelector('[data-action="invest-delete"]').onclick = async () => {
+        const ok = await confirmDialog(`Hapus aset "${inv.name}" beserta seluruh riwayat transaksinya?`, { danger: true, confirmLabel: 'Hapus' });
+        if (!ok) return;
+        const txIds = history.map((t) => t.ledger_id).filter(Boolean);
+        await db.commit({
+          deletes: { investments: [inv.id], investment_transactions: history.map((t) => t.id), transactions: txIds },
+          recalc: true
+        });
+        await done('Aset dihapus.');
+      };
+    }
+  });
+}

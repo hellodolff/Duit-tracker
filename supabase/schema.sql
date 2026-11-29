@@ -1,0 +1,193 @@
+-- Jalankan file ini lebih dulu di Supabase SQL Editor.
+create extension if not exists pgcrypto;
+
+create or replace function public.set_updated_at()
+returns trigger language plpgsql as $$
+begin
+  new.updated_at = now();
+  return new;
+end $$;
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  email text not null unique,
+  full_name text not null default 'Pengguna',
+  currency text not null default 'IDR',
+  date_format text not null default 'DD/MM/YYYY',
+  theme text not null default 'light' check (theme in ('light','dark')),
+  allow_negative boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.pockets (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  color text not null default '#2563EB',
+  icon text not null default 'wallet',
+  target_amount bigint not null default 0 check (target_amount >= 0),
+  balance bigint not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, name)
+);
+
+create table if not exists public.categories (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  type text not null check (type in ('income','expense')),
+  name text not null,
+  icon text not null default 'circle-ellipsis',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.transactions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  type text not null check (type in (
+    'income','expense','transfer','debt_disburse','debt_payment',
+    'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price'
+  )),
+  amount bigint not null check (amount > 0),
+  category_id text,
+  pocket_id uuid not null references public.pockets(id) on delete restrict,
+  to_pocket_id uuid references public.pockets(id) on delete restrict,
+  date timestamptz not null default now(),
+  note text,
+  ref_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.debts (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  lender_name text not null,
+  principal bigint not null check (principal > 0),
+  date timestamptz not null default now(),
+  due_date timestamptz,
+  status text not null default 'open' check (status in ('open','paid')),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.receivables (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  borrower_name text not null,
+  principal bigint not null check (principal > 0),
+  date timestamptz not null default now(),
+  due_date timestamptz,
+  status text not null default 'open' check (status in ('open','paid')),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.debt_payments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  debt_id uuid not null references public.debts(id) on delete cascade,
+  amount bigint not null check (amount > 0),
+  date timestamptz not null default now(),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.receivable_payments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  receivable_id uuid not null references public.receivables(id) on delete cascade,
+  amount bigint not null check (amount > 0),
+  date timestamptz not null default now(),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.investments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  type text not null,
+  current_price bigint not null check (current_price > 0),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.investment_transactions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  investment_id uuid not null references public.investments(id) on delete cascade,
+  type text not null check (type in ('buy','sell','price')),
+  units_scaled bigint not null default 0 check (units_scaled >= 0),
+  price bigint not null check (price > 0),
+  amount bigint not null default 0 check (amount >= 0),
+  ledger_id uuid,
+  date timestamptz not null default now(),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.pocket_transfers (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  transfer_id uuid not null references public.transactions(id) on delete cascade,
+  from_pocket_id uuid not null references public.pockets(id) on delete restrict,
+  to_pocket_id uuid not null references public.pockets(id) on delete restrict,
+  amount bigint not null check (amount > 0),
+  date timestamptz not null default now(),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists idx_pockets_user on public.pockets(user_id);
+create index if not exists idx_categories_user on public.categories(user_id);
+create index if not exists idx_transactions_user_date on public.transactions(user_id, date desc);
+create index if not exists idx_transactions_user_type on public.transactions(user_id, type);
+create index if not exists idx_transactions_pocket on public.transactions(pocket_id);
+create index if not exists idx_transactions_ref on public.transactions(ref_id);
+create index if not exists idx_debts_user on public.debts(user_id);
+create index if not exists idx_receivables_user on public.receivables(user_id);
+create index if not exists idx_debt_payments_debt on public.debt_payments(debt_id);
+create index if not exists idx_receivable_payments_receivable on public.receivable_payments(receivable_id);
+create index if not exists idx_investments_user on public.investments(user_id);
+create index if not exists idx_investment_tx_investment on public.investment_transactions(investment_id, date desc);
+create index if not exists idx_pocket_transfers_transfer on public.pocket_transfers(transfer_id);
+
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'profiles','pockets','categories','transactions','debts','receivables',
+    'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers'
+  ] loop
+    execute format('drop trigger if exists trg_updated_at on public.%I', t);
+    execute format(
+      'create trigger trg_updated_at before update on public.%I for each row execute function public.set_updated_at()',
+      t
+    );
+  end loop;
+end $$;
+
+-- Buat profil otomatis saat pengguna mendaftar via Supabase Auth.
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.profiles (id, email, full_name)
+  values (new.id, new.email, coalesce(new.raw_user_meta_data->>'full_name', 'Pengguna'))
+  on conflict (id) do nothing;
+  return new;
+end $$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();

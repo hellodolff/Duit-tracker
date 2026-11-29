@@ -1,0 +1,200 @@
+import { appCtx, header, sectionHead, emptyState, iconBox } from '../ui.js';
+import { TX_TYPES } from '../constants.js';
+import {
+  formatIDR, formatDate, dateKey, dayLabel, escapeHtml, icon, debounce, refreshIcons, openSheet
+} from '../utils.js';
+import { debtRemaining, receivableRemaining } from '../finance.js';
+import { transactionRow, openTransactionDetail, openDebtDetail, openReceivableDetail } from '../forms.js';
+
+const S = () => appCtx.state;
+const user = () => S().user;
+
+const TYPE_FILTERS = [
+  { id: 'all', label: 'Semua' },
+  { id: 'income', label: 'Masuk' },
+  { id: 'expense', label: 'Keluar' },
+  { id: 'transfer', label: 'Transfer' },
+  { id: 'debt', label: 'Utang' },
+  { id: 'receivable', label: 'Piutang' },
+  { id: 'invest', label: 'Investasi' }
+];
+
+function matchesType(tx, filter) {
+  if (filter === 'all') return true;
+  if (filter === 'debt') return tx.type.startsWith('debt_');
+  if (filter === 'receivable') return tx.type.startsWith('receivable_');
+  if (filter === 'invest') return tx.type.startsWith('invest_');
+  return tx.type === filter;
+}
+
+function filtered() {
+  const f = S().txFilters;
+  let rows = S().transactions.filter((tx) => {
+    if (!matchesType(tx, f.type)) return false;
+    if (f.category && tx.category_id !== f.category) return false;
+    if (f.pocket && tx.pocket_id !== f.pocket && tx.to_pocket_id !== f.pocket) return false;
+    const key = dateKey(tx.date);
+    if (f.date_from && key < f.date_from) return false;
+    if (f.date_to && key > f.date_to) return false;
+    const needle = f.search.trim().toLowerCase();
+    if (needle) {
+      const meta = TX_TYPES[tx.type]?.label || '';
+      const pocket = S().pockets.find((p) => p.id === tx.pocket_id)?.name || '';
+      const hay = `${meta} ${tx.note || ''} ${pocket} ${formatIDR(tx.amount)}`.toLowerCase();
+      if (!hay.includes(needle)) return false;
+    }
+    return true;
+  });
+  rows.sort((a, b) => {
+    if (f.sort === 'oldest') return new Date(a.date) - new Date(b.date);
+    if (f.sort === 'amount_desc') return Number(b.amount) - Number(a.amount);
+    if (f.sort === 'amount_asc') return Number(a.amount) - Number(b.amount);
+    return new Date(b.date) - new Date(a.date);
+  });
+  return rows;
+}
+
+function listHtml() {
+  const rows = filtered();
+  if (!rows.length) {
+    return emptyState('search-x', 'Tidak ada transaksi', 'Ubah pencarian atau filter untuk melihat transaksi lain.', `<button class="btn btn-primary" data-action="reset-filters">${icon('rotate-ccw')} Reset filter</button>`);
+  }
+  const groups = new Map();
+  for (const tx of rows) {
+    const key = dateKey(tx.date);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(tx);
+  }
+  return [...groups.entries()].map(([key, items]) => `
+    <div class="date-group">${dayLabel(items[0].date)}</div>
+    <div class="card">${items.map((t) => transactionRow(t)).join('')}</div>`).join('');
+}
+
+function categoryOptionsHtml() {
+  const ids = new Set();
+  for (const tx of S().transactions) if (tx.category_id) ids.add(tx.category_id);
+  for (const c of S().categories) ids.add(c.id);
+  if (!S().txFilters.category) ids.add('');
+  return `<select class="select" data-filter="category">
+    <option value="">Semua kategori</option>
+    ${[...ids].filter(Boolean).map((id) => {
+      const custom = S().categories.find((c) => c.id === id);
+      const name = custom?.name || id.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
+      return `<option value="${id}" ${S().txFilters.category === id ? 'selected' : ''}>${escapeHtml(name)}</option>`;
+    }).join('')}
+  </select>`;
+}
+
+export function renderTransactions() {
+  const debts = S().debts;
+  const receivables = S().receivables;
+  const debtTotal = debts.reduce((s, d) => s + debtRemaining(d, S().debtPayments.filter((p) => p.debt_id === d.id)), 0n);
+  const recvTotal = receivables.reduce((s, r) => s + receivableRemaining(r, S().receivablePayments.filter((p) => p.receivable_id === r.id)), 0n);
+
+  return `
+    ${header('Transaksi', `${S().transactions.length} catatan tersimpan`)}
+    <div class="search-box">${icon('search')}<input id="tx-search" type="search" placeholder="Cari catatan, kategori, nominal…" value="${escapeHtml(S().txFilters.search)}" aria-label="Cari transaksi"></div>
+    <div class="filter-scroll">
+      ${TYPE_FILTERS.map((f) => `<button class="chip ${S().txFilters.type === f.id ? 'active' : ''}" data-action="tx-type" data-type="${f.id}">${f.label}</button>`).join('')}
+    </div>
+    <div class="field-row" style="margin-bottom:10px">
+      ${categoryOptionsHtml()}
+      <select class="select" data-filter="pocket">
+        <option value="">Semua kantong</option>
+        ${S().pockets.map((p) => `<option value="${p.id}" ${S().txFilters.pocket === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
+      </select>
+    </div>
+    <div class="field-row" style="margin-bottom:10px">
+      <div class="field"><label>Dari tanggal</label><input class="input" type="date" data-filter="date_from" value="${escapeHtml(S().txFilters.date_from || '')}"></div>
+      <div class="field"><label>Sampai tanggal</label><input class="input" type="date" data-filter="date_to" value="${escapeHtml(S().txFilters.date_to || '')}"></div>
+    </div>
+    <div class="field-row" style="margin-bottom:14px">
+      <select class="select" data-filter="sort">
+        <option value="newest" ${S().txFilters.sort === 'newest' ? 'selected' : ''}>Terbaru</option>
+        <option value="oldest" ${S().txFilters.sort === 'oldest' ? 'selected' : ''}>Terlama</option>
+        <option value="amount_desc" ${S().txFilters.sort === 'amount_desc' ? 'selected' : ''}>Nominal terbesar</option>
+        <option value="amount_asc" ${S().txFilters.sort === 'amount_asc' ? 'selected' : ''}>Nominal terkecil</option>
+      </select>
+      <button class="btn btn-outline" data-action="reset-filters">${icon('filter-x')} Reset</button>
+    </div>
+    ${debts.length || receivables.length ? `
+      ${sectionHead('Utang & piutang')}
+      <div class="stat-grid">
+        <button class="stat-card" style="text-align:left" data-action="open-debts">${iconBox('hand-coins', 'warning')}<div class="row-sub mt-8">Total utang</div><div class="stat-value">${formatIDR(debtTotal)}</div><div class="row-sub">${debts.length} pinjaman</div></button>
+        <button class="stat-card" style="text-align:left" data-action="open-receivables">${iconBox('handshake', 'violet')}<div class="row-sub mt-8">Total piutang</div><div class="stat-value">${formatIDR(recvTotal)}</div><div class="row-sub">${receivables.length} piutang</div></button>
+      </div>` : ''}
+    ${sectionHead('Daftar transaksi')}
+    <div id="tx-list">${listHtml()}</div>`;
+}
+
+export function mountTransactions() {
+  const root = document.getElementById('root');
+  const list = root.querySelector('#tx-list');
+  const bindRows = () => {
+    list.querySelectorAll('[data-tx-id]').forEach((el) => {
+      el.onclick = () => openTransactionDetail(el.dataset.txId);
+    });
+    list.querySelectorAll('[data-action="reset-filters"]').forEach((b) => b.onclick = resetFilters);
+  };
+  const updateList = () => {
+    list.innerHTML = listHtml();
+    bindRows();
+    refreshIcons(list);
+  };
+  bindRows();
+
+  root.querySelector('#tx-search').addEventListener('input', debounce((e) => {
+    S().txFilters.search = e.target.value;
+    updateList();
+  }, 180));
+
+  root.querySelectorAll('[data-filter]').forEach((select) => {
+    select.addEventListener('change', (e) => {
+      S().txFilters[e.target.dataset.filter] = e.target.value;
+      updateList();
+    });
+  });
+
+  root.querySelectorAll('[data-action="tx-type"]').forEach((btn) => {
+    btn.onclick = () => {
+      S().txFilters.type = btn.dataset.type;
+      appCtx.refresh();
+    };
+  });
+
+  root.querySelector('[data-action="open-debts"]')?.addEventListener('click', () => openDebtList());
+  root.querySelector('[data-action="open-receivables"]')?.addEventListener('click', () => openReceivableList());
+}
+
+function resetFilters() {
+  S().txFilters = { search: '', type: 'all', category: '', pocket: '', date_from: '', date_to: '', sort: 'newest' };
+  appCtx.refresh();
+}
+
+function openDebtList() {
+  const rows = S().debts.map((d) => {
+    const remaining = debtRemaining(d, S().debtPayments.filter((p) => p.debt_id === d.id));
+    return `<div class="list-row clickable" data-debt-id="${d.id}">${iconBox('hand-coins', 'warning')}
+      <div class="row-main"><div class="row-title">${escapeHtml(d.lender_name)}</div><div class="row-sub">${remaining === 0n ? 'Lunas' : `Jatuh tempo ${d.due_date ? formatDate(d.due_date, user().date_format) : '—'}`}</div></div>
+      <div class="row-end"><div class="row-amount">${formatIDR(remaining)}</div><div class="row-sub">sisa</div></div></div>`;
+  }).join('');
+  openSheet(`<div class="sheet-head"><div><h2>Daftar utang</h2><p>${S().debts.length} pinjaman tercatat.</p></div></div><div class="card">${rows}</div>`, {
+    onMount(content) {
+      content.querySelectorAll('[data-debt-id]').forEach((el) => el.onclick = () => openDebtDetail(el.dataset.debtId));
+    }
+  });
+}
+
+function openReceivableList() {
+  const rows = S().receivables.map((r) => {
+    const remaining = receivableRemaining(r, S().receivablePayments.filter((p) => p.receivable_id === r.id));
+    return `<div class="list-row clickable" data-receivable-id="${r.id}">${iconBox('handshake', 'violet')}
+      <div class="row-main"><div class="row-title">${escapeHtml(r.borrower_name)}</div><div class="row-sub">${remaining === 0n ? 'Lunas' : `Jatuh tempo ${r.due_date ? formatDate(r.due_date, user().date_format) : '—'}`}</div></div>
+      <div class="row-end"><div class="row-amount">${formatIDR(remaining)}</div><div class="row-sub">sisa</div></div></div>`;
+  }).join('');
+  openSheet(`<div class="sheet-head"><div><h2>Daftar piutang</h2><p>${S().receivables.length} piutang tercatat.</p></div></div><div class="card">${rows}</div>`, {
+    onMount(content) {
+      content.querySelectorAll('[data-receivable-id]').forEach((el) => el.onclick = () => openReceivableDetail(el.dataset.receivableId));
+    }
+  });
+}

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F7F8FA">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Duit Tracker">
+  <meta name="description" content="Aplikasi pencatatan keuangan pribadi yang sederhana, aman, dan akurat.">
+  <title>Duit Tracker — Keuangan Pribadi</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script>
+    window.tailwind = window.tailwind || {};
+    tailwind.config = {
+      corePlugins: { preflight: false },
+      theme: {
+        extend: {
+          colors: {
+            bg: '#F7F8FA', surface: '#FFFFFF', primary: '#2563EB',
+            ink: '#17191F', muted: '#8A9099', success: '#16A36A',
+            danger: '#E05252', line: '#ECEEF2'
+          },
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Segoe UI', 'Roboto', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+  <script src="assets/js/tailwind.js"></script>
+</head>
+<body>
+  <div id="root" class="app-root"></div>
+
+  <nav id="bottom-nav" class="bottom-nav" aria-label="Navigasi utama" hidden>
+    <a class="nav-item" href="#home" data-nav="home"><i data-lucide="home"></i><span>Beranda</span></a>
+    <a class="nav-item" href="#transactions" data-nav="transactions"><i data-lucide="receipt-text"></i><span>Transaksi</span></a>
+    <a class="nav-item" href="#pockets" data-nav="pockets"><i data-lucide="wallet"></i><span>Kantong</span></a>
+    <a class="nav-item" href="#investments" data-nav="investments"><i data-lucide="chart-no-axes-combined"></i><span>Investasi</span></a>
+    <a class="nav-item" href="#profile" data-nav="profile"><i data-lucide="user-round"></i><span>Profil</span></a>
+  </nav>
+
+  <button id="fab" class="fab" type="button" aria-label="Tambah transaksi" hidden>
+    <i data-lucide="plus"></i>
+  </button>
+
+  <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="sheet-backdrop" data-action="close-sheet"></div>
+    <div class="sheet-panel">
+      <button id="sheet-close" class="sheet-x" type="button" data-action="close-sheet" aria-label="Tutup">
+        <i data-lucide="x"></i>
+      </button>
+      <div id="sheet-content" class="sheet-content"></div>
+    </div>
+  </div>
+
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <script src="assets/js/supabase.js"></script>
+  <script src="assets/js/lucide.js"></script>
+  <script src="assets/js/chart.umd.min.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+{
+  "name": "ruang-uang",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Personal finance management app — vanilla JS, PWA, Supabase-ready",
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node --test tests/*.test.mjs",
+    "vendor:supabase": "node vendor-supabase.cjs",
+    "build:ios": "node build-ios.cjs",
+    "ios:add": "npm run build:ios && cap add ios",
+    "ios:sync": "npm run build:ios && cap sync ios",
+    "ios:open": "cap open ios"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.6.3",
+    "@capacitor/ios": "8.6.3",
+    "@supabase/supabase-js": "2.119.2",
+    "libpg-query": "18.3.0",
+    "playwright": "^1.65.1"
+  },
+  "dependencies": {
+    "@capacitor/core": "8.6.3"
+  }
+}

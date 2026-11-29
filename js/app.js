@@ -1,0 +1,227 @@
+import { db } from './db.js';
+import { auth } from './auth.js';
+import { MODE, APP_NAME } from './config.js';
+import { appCtx, destroyCharts, refreshAfterRender } from './ui.js';
+import { escapeHtml, icon, refreshIcons, openSheet, closeSheet, toast } from './utils.js';
+import { renderHome, mountHome, openCustomRange } from './pages/home.js';
+import { renderTransactions, mountTransactions } from './pages/transactions.js';
+import { renderPockets, mountPockets } from './pages/pockets.js';
+import { renderInvestments, mountInvestments, openAllPrices } from './pages/investments.js';
+import { renderProfile, mountProfile, applyTheme } from './pages/profile.js';
+import {
+  openSimpleTransaction, openTransferForm, openDebtForm, openReceivableForm, openPocketForm
+} from './forms.js';
+import { openInvestmentForm } from './investment-forms.js';
+
+const state = {
+  user: null,
+  pockets: [], transactions: [], categories: [], debts: [], receivables: [],
+  debtPayments: [], receivablePayments: [], investments: [], investmentTx: [], pocketTransfers: [],
+  homeTab: 'summary',
+  range: 'month',
+  customRange: { from: '', to: '' },
+  txFilters: { search: '', type: 'all', category: '', pocket: '', date_from: '', date_to: '', sort: 'newest' }
+};
+appCtx.state = state;
+
+const root = () => document.getElementById('root');
+let authMode = 'signin';
+
+async function loadData() {
+  const [pockets, transactions, categories, debts, receivables, debtPayments, receivablePayments, investments, investmentTransactions, pocketTransfers] = await Promise.all([
+    db.getAll('pockets'), db.getAll('transactions'), db.getAll('categories'), db.getAll('debts'),
+    db.getAll('receivables'), db.getAll('debt_payments'), db.getAll('receivable_payments'),
+    db.getAll('investments'), db.getAll('investment_transactions'), db.getAll('pocket_transfers')
+  ]);
+  Object.assign(state, {
+    pockets: pockets.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
+    transactions, categories, debts, receivables, debtPayments, receivablePayments,
+    investments, investmentTx: investmentTransactions, pocketTransfers
+  });
+}
+
+async function refresh() {
+  try {
+    const user = await auth.currentUser();
+    state.user = user;
+    if (!user) return renderAuth();
+    applyTheme(user.theme);
+    await loadData();
+    render();
+  } catch (err) {
+    renderFatal(err);
+  }
+}
+appCtx.refresh = refresh;
+
+function currentPage() {
+  const name = location.hash.replace('#', '') || 'home';
+  return ['home', 'transactions', 'pockets', 'investments', 'profile'].includes(name) ? name : 'home';
+}
+
+function render() {
+  if (!state.user) return renderAuth();
+  destroyCharts();
+  const page = currentPage();
+  const pages = {
+    home: [renderHome, mountHome],
+    transactions: [renderTransactions, mountTransactions],
+    pockets: [renderPockets, mountPockets],
+    investments: [renderInvestments, mountInvestments],
+    profile: [renderProfile, mountProfile]
+  };
+  const [renderPage, mountPage] = pages[page];
+  root().innerHTML = `<div class="page">${renderPage()}</div>`;
+  document.querySelectorAll('[data-nav]').forEach((el) => {
+    el.classList.toggle('active', el.dataset.nav === page);
+    if (el.dataset.nav === page) el.setAttribute('aria-current', 'page');
+    else el.removeAttribute('aria-current');
+  });
+  document.getElementById('bottom-nav').hidden = false;
+  document.getElementById('fab').hidden = false;
+  refreshIcons(root());
+  mountPage();
+  refreshAfterRender(root());
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function renderAuth() {
+  destroyCharts();
+  document.getElementById('bottom-nav').hidden = true;
+  document.getElementById('fab').hidden = true;
+  const isSignup = authMode === 'signup';
+  root().innerHTML = `
+    <div class="page page-auth">
+      <div class="auth-brand">
+        <div class="auth-logo">Rp</div>
+        <div><h1>${APP_NAME}</h1><p>Keuangan pribadi yang jujur dan akurat.</p></div>
+      </div>
+      <div class="auth-card">
+        <div class="segmented">
+          <button class="${!isSignup ? 'active' : ''}" data-action="auth-mode" data-mode="signin">Masuk</button>
+          <button class="${isSignup ? 'active' : ''}" data-action="auth-mode" data-mode="signup">Daftar</button>
+        </div>
+        <form id="auth-form">
+          ${isSignup ? `<div class="field"><label>Nama lengkap</label><input class="input" name="name" maxlength="50" required autocomplete="name" placeholder="Nama kamu"></div>` : ''}
+          <div class="field"><label>Email</label><input class="input" name="email" type="email" required autocomplete="email" placeholder="nama@email.com"></div>
+          <div class="field"><label>Kata sandi</label><input class="input" name="password" type="password" required minlength="8" autocomplete="${isSignup ? 'new-password' : 'current-password'}" placeholder="Minimal 8 karakter"></div>
+          <div class="form-error" data-error></div>
+          <button type="submit" class="btn btn-primary btn-block">${isSignup ? 'Buat akun' : 'Masuk'}</button>
+        </form>
+      </div>
+      <p class="auth-note">${MODE === 'supabase'
+        ? 'Akun dan data disimpan aman di Supabase.'
+        : 'Mode lokal: data dan akun tersimpan hanya di perangkat ini. Kata sandi di-hash dengan PBKDF2.'}</p>
+    </div>`;
+  refreshIcons(root());
+  const form = document.getElementById('auth-form');
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const error = form.querySelector('[data-error]');
+    error.textContent = '';
+    const button = form.querySelector('button[type="submit"]');
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Memproses…';
+    try {
+      const data = new FormData(form);
+      const payload = {
+        email: data.get('email'),
+        password: data.get('password'),
+        ...(isSignup ? { name: data.get('name') } : {})
+      };
+      const user = isSignup ? await auth.signUp(payload) : await auth.signIn(payload);
+      state.user = await auth.currentUser() || user;
+      applyTheme(state.user.theme);
+      await loadData();
+      render();
+      if (isSignup && !state.pockets.length) {
+        toast('Akun dibuat. Sekarang buat kantong pertama.', 'success');
+        openPocketForm();
+      }
+    } catch (err) {
+      error.textContent = err.message || 'Gagal masuk. Coba lagi.';
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
+  };
+}
+
+function renderFatal(err) {
+  root().innerHTML = `
+    <div class="page">
+      <div class="empty" style="margin-top:20dvh">
+        <div class="icon-box">${icon('circle-alert')}</div>
+        <h3>Aplikasi menemukan masalah</h3>
+        <p>${escapeHtml(err?.message || 'Terjadi kesalahan tak terduga.')}</p>
+        <button class="btn btn-primary" data-action="reload">${icon('rotate-ccw')} Muat ulang</button>
+      </div>
+    </div>`;
+  refreshIcons(root());
+}
+
+function openQuickActions() {
+  const actions = [
+    { label: 'Pemasukan', iconName: 'arrow-down-left', action: 'add-income', tone: 'success' },
+    { label: 'Pengeluaran', iconName: 'arrow-up-right', action: 'add-expense', tone: 'danger' },
+    { label: 'Transfer', iconName: 'arrow-left-right', action: 'transfer', tone: 'primary' },
+    { label: 'Utang', iconName: 'hand-coins', action: 'add-debt', tone: 'warning' },
+    { label: 'Piutang', iconName: 'handshake', action: 'add-receivable', tone: 'violet' },
+    { label: 'Investasi', iconName: 'chart-no-axes-combined', action: 'add-investment', tone: 'primary' }
+  ];
+  openSheet(`
+    <div class="sheet-head"><div><h2>Tambah catatan</h2><p>Pilih jenis transaksi yang ingin dicatat.</p></div></div>
+    <div class="card">${actions.map((a) => `
+      <div class="list-row clickable" data-action="${a.action}">
+        <div class="icon-box ${a.tone}">${icon(a.iconName)}</div>
+        <div class="row-main"><div class="row-title">${a.label}</div></div>
+        <span class="row-chevron">${icon('chevron-right')}</span>
+      </div>`).join('')}</div>`);
+}
+
+const actions = {
+  'close-sheet': () => closeSheet(),
+  'reload': () => location.reload(),
+  'auth-mode': (el) => { authMode = el.dataset.mode; renderAuth(); },
+  'add-income': () => openSimpleTransaction('income'),
+  'add-expense': () => openSimpleTransaction('expense'),
+  'add-debt': () => openDebtForm(),
+  'add-receivable': () => openReceivableForm(),
+  'add-pocket': () => openPocketForm(),
+  'transfer': () => openTransferForm(),
+  'add-investment': () => openInvestmentForm(),
+  'invest-price-all': () => openAllPrices(),
+  'home-tab': (el) => { state.homeTab = el.dataset.tab; render(); },
+  'set-range': (el) => {
+    if (el.dataset.range === 'custom') return openCustomRange();
+    state.range = el.dataset.range;
+    render();
+  }
+};
+
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-action]');
+  if (!el) return;
+  const handler = actions[el.dataset.action];
+  if (!handler) return;
+  event.preventDefault();
+  handler(el);
+});
+
+document.getElementById('fab').addEventListener('click', openQuickActions);
+window.addEventListener('hashchange', () => { if (state.user) render(); });
+
+async function boot() {
+  try {
+    await db.init();
+    await refresh();
+    if ('serviceWorker' in navigator && ['https:', 'http:'].includes(location.protocol) && ['localhost', '127.0.0.1'].includes(location.hostname)) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
+  } catch (err) {
+    renderFatal(err);
+  }
+}
+
+boot();

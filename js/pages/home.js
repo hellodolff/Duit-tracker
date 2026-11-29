@@ -1,0 +1,250 @@
+import { appCtx, header, sectionHead, iconBox, emptyState, drawChart, avatar, signedAmount } from '../ui.js';
+import { RANGES, TX_TYPES, INVESTMENT_TYPES } from '../constants.js';
+import {
+  formatIDR, formatDate, monthLabel, rangeBounds, inRange, percentChange, escapeHtml, icon,
+  openSheet, closeSheet, refreshIcons, toast
+} from '../utils.js';
+import {
+  computePocketBalances, totalCash, cashFlow, breakdown, chartSeries, balanceSeries,
+  replayInvestments, investmentMetrics, netWorth, debtRemaining, receivableRemaining
+} from '../finance.js';
+import { transactionRow, openPocketDetail, openTransactionDetail } from '../forms.js';
+
+const S = () => appCtx.state;
+const user = () => S().user;
+
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 11) return 'Selamat pagi';
+  if (h < 15) return 'Selamat siang';
+  if (h < 18) return 'Selamat sore';
+  return 'Selamat malam';
+}
+
+function monthDelta() {
+  const now = new Date();
+  const from = new Date(now.getFullYear(), now.getMonth(), 1);
+  const to = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
+  const prevFrom = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const prevTo = new Date(from.getTime() - 1);
+  return {
+    current: cashFlow(S().transactions, from, to),
+    previous: cashFlow(S().transactions, prevFrom, prevTo)
+  };
+}
+
+function deltaHtml(current, previous) {
+  const change = percentChange(current, previous);
+  const cls = change > 0 ? 'delta-up' : change < 0 ? 'delta-down' : '';
+  const sign = change > 0 ? '+' : '';
+  return `<div class="stat-delta ${cls}">${sign}${change}% dari bulan lalu</div>`;
+}
+
+export function renderHome() {
+  const balances = computePocketBalances(S().pockets, S().transactions);
+  const cash = totalCash(balances);
+  const { current, previous } = monthDelta();
+  const pockets = [...S().pockets].sort((a, b) => Number(balances.get(b.id) || 0n) - Number(balances.get(a.id) || 0n));
+  const recent = [...S().transactions].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
+
+  return `
+    ${header(greeting(), monthLabel(new Date().toISOString()), `<a href="#profile" class="avatar-link">${avatar(user().full_name)}</a>`)}
+    <div class="segmented">
+      <button class="${S().homeTab === 'summary' ? 'active' : ''}" data-action="home-tab" data-tab="summary">Ringkasan</button>
+      <button class="${S().homeTab === 'analytics' ? 'active' : ''}" data-action="home-tab" data-tab="analytics">Analitik</button>
+    </div>
+    ${S().homeTab === 'summary' ? summaryHtml(cash, current, previous, pockets, balances, recent) : analyticsHtml()}`;
+}
+
+function summaryHtml(cash, current, previous, pockets, balances, recent) {
+  return `
+    <div class="hero">
+      <div class="hero-label">TOTAL SALDO KAS</div>
+      <div class="hero-amount">${formatIDR(cash)}</div>
+      <div class="hero-foot">
+        <div><span>Masuk bulan ini</span><strong>${formatIDR(current.income)}</strong></div>
+        <div><span>Keluar bulan ini</span><strong>${formatIDR(current.expense)}</strong></div>
+      </div>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-label">${icon('arrow-down-left')} Pemasukan</div><div class="stat-value">${formatIDR(current.income)}</div>${deltaHtml(current.income, previous.income)}</div>
+      <div class="stat-card"><div class="stat-label">${icon('arrow-up-right')} Pengeluaran</div><div class="stat-value">${formatIDR(current.expense)}</div>${deltaHtml(current.expense, previous.expense)}</div>
+    </div>
+    ${sectionHead('Aksi cepat')}
+    <div class="quick-actions">
+      <button class="quick-btn" data-action="add-income">${icon('arrow-down-left')}<span>Masuk</span></button>
+      <button class="quick-btn" data-action="add-expense">${icon('arrow-up-right')}<span>Keluar</span></button>
+      <button class="quick-btn" data-action="add-debt">${icon('hand-coins')}<span>Utang</span></button>
+      <button class="quick-btn" data-action="add-receivable">${icon('handshake')}<span>Piutang</span></button>
+      <button class="quick-btn" data-action="transfer">${icon('arrow-left-right')}<span>Transfer</span></button>
+    </div>
+    ${sectionHead('Kantong saya', `<button class="section-link" data-action="add-pocket">${icon('plus')} Buat</button>`)}
+    ${pockets.length ? `<div class="card">${pockets.map((p) => {
+      const balance = balances.get(p.id) || 0n;
+      const pct = cash > 0n ? Number(balance * 100n / cash) : 0;
+      return `<div class="list-row clickable" data-pocket-id="${p.id}" role="button" tabindex="0">
+        <div class="icon-box" style="background:${escapeHtml(p.color)}1A;color:${escapeHtml(p.color)}">${icon(p.icon || 'wallet')}</div>
+        <div class="row-main"><div class="row-title">${escapeHtml(p.name)}</div><div class="row-sub">${pct}% dari total kas</div></div>
+        <div class="row-end"><div class="row-amount">${formatIDR(balance)}</div></div>
+        <span class="row-chevron">${icon('chevron-right')}</span>
+      </div>`;
+    }).join('')}</div>` : emptyState('wallet', 'Belum ada kantong', 'Buat kantong pertama untuk mulai mencatat uang masuk dan keluar.', `<button class="btn btn-primary" data-action="add-pocket">${icon('plus')} Buat kantong</button>`)}
+    ${sectionHead('Transaksi terbaru', `<a class="section-link" href="#transactions">Lihat semua ${icon('chevron-right')}</a>`)}
+    ${recent.length ? `<div class="card">${recent.map((t) => transactionRow(t)).join('')}</div>` : emptyState('receipt-text', 'Belum ada transaksi', 'Catatan keuanganmu akan muncul di sini setelah transaksi pertama.', `<button class="btn btn-primary" data-action="add-expense">${icon('plus')} Catat transaksi</button>`)}`;
+}
+
+function analyticsHtml() {
+  const { from, to, prevFrom, prevTo } = rangeBounds(S().range, S().customRange);
+  const tx = S().transactions;
+  const flow = cashFlow(tx, from, to);
+  const prevFlow = cashFlow(tx, prevFrom, prevTo);
+  const balances = computePocketBalances(S().pockets, tx);
+  const cash = totalCash(balances);
+  const positions = replayInvestments(S().investmentTx);
+  const investments = S().investments.map((i) => ({ ...i, position: positions.get(i.id) }));
+  const worth = netWorth({
+    cash,
+    investments,
+    debts: S().debts,
+    debtPayments: S().debtPayments,
+    receivables: S().receivables,
+    receivablePayments: S().receivablePayments
+  });
+  const debtTotal = S().debts.reduce((s, d) => s + debtRemaining(d, S().debtPayments.filter((p) => p.debt_id === d.id)), 0n);
+  const recvTotal = S().receivables.reduce((s, r) => s + receivableRemaining(r, S().receivablePayments.filter((p) => p.receivable_id === r.id)), 0n);
+  const invValue = worth.investments;
+  const series = chartSeries(tx, from, to, S().range === 'year' ? 'year' : S().range === 'week' ? 'week' : 'month');
+  const balSeries = balanceSeries(S().pockets, tx, from, to, S().range === 'year' ? 'year' : 'month');
+  const expenseBreak = breakdown(tx, 'expense', from, to, S().categories);
+  const incomeBreak = breakdown(tx, 'income', from, to, S().categories);
+  const palette = ['#2563EB', '#16A36A', '#E05252', '#F59E0B', '#8B5CF6', '#0EA5E9', '#EC4899'];
+
+  return `
+    <div class="filter-scroll">
+      ${RANGES.map((r) => `<button class="chip ${S().range === r.id ? 'active' : ''}" data-action="set-range" data-range="${r.id}">${r.label}</button>`).join('')}
+      ${S().range === 'custom' ? `<div class="row-sub" style="align-self:center;padding-left:4px">${formatDate(from.toISOString())} — ${formatDate(to.toISOString())}</div>` : ''}
+    </div>
+    <div class="hero">
+      <div class="hero-label">NET WORTH</div>
+      <div class="hero-amount">${formatIDR(worth.total)}</div>
+      <div class="hero-foot">
+        <div><span>Kas</span><strong>${formatIDR(cash)}</strong></div>
+        <div><span>Investasi</span><strong>${formatIDR(invValue)}</strong></div>
+        <div><span>Piutang</span><strong>${formatIDR(recvTotal)}</strong></div>
+        <div><span>Utang</span><strong>${formatIDR(debtTotal)}</strong></div>
+      </div>
+    </div>
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-label">${icon('arrow-down-left')} Pemasukan</div><div class="stat-value">${formatIDR(flow.income)}</div>${deltaHtml(flow.income, prevFlow.income).replace('bulan lalu', 'periode lalu')}</div>
+      <div class="stat-card"><div class="stat-label">${icon('arrow-up-right')} Pengeluaran</div><div class="stat-value">${formatIDR(flow.expense)}</div>${deltaHtml(flow.expense, prevFlow.expense).replace('bulan lalu', 'periode lalu')}</div>
+      <div class="stat-card"><div class="stat-label">${icon('activity')} Arus kas</div><div class="stat-value ${flow.net >= 0n ? 'text-success' : 'text-danger'}">${formatIDR(flow.net)}</div></div>
+      <div class="stat-card"><div class="stat-label">${icon('layers-3')} Aset investasi</div><div class="stat-value">${formatIDR(invValue)}</div></div>
+    </div>
+    ${sectionHead('Pemasukan vs pengeluaran')}
+    <div class="card chart-card">
+      <div class="legend"><span><i style="background:#16A36A"></i>Pemasukan</span><span><i style="background:#E05252"></i>Pengeluaran</span></div>
+      <div class="chart-wrap"><canvas id="cashflow-chart"></canvas></div>
+    </div>
+    ${sectionHead('Perkembangan saldo kas')}
+    <div class="card chart-card"><div class="chart-wrap"><canvas id="balance-chart"></canvas></div></div>
+    ${sectionHead('Pengeluaran per kategori')}
+    ${expenseBreak.length ? `<div class="card bar-list">${expenseBreak.slice(0, 6).map((b, i) => `
+      <div><div class="bar-item-top"><b>${escapeHtml(b.name)}</b><span>${formatIDR(b.amount)} · ${b.pct}%</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${b.pct}%;background:${palette[i % palette.length]}"></div></div></div>`).join('')}</div>`
+      : emptyState('chart-pie', 'Belum ada pengeluaran', 'Tidak ada data pengeluaran pada periode ini.')}
+    ${sectionHead('Pemasukan per kategori')}
+    ${incomeBreak.length ? `<div class="card bar-list">${incomeBreak.slice(0, 6).map((b, i) => `
+      <div><div class="bar-item-top"><b>${escapeHtml(b.name)}</b><span>${formatIDR(b.amount)} · ${b.pct}%</span></div>
+      <div class="bar-track"><div class="bar-fill" style="width:${b.pct}%;background:${palette[i % palette.length]}"></div></div></div>`).join('')}</div>`
+      : emptyState('chart-pie', 'Belum ada pemasukan', 'Tidak ada data pemasukan pada periode ini.')}`;
+}
+
+export function mountHome() {
+  const root = document.getElementById('root');
+  root.querySelectorAll('[data-pocket-id]').forEach((el) => {
+    el.onclick = () => openPocketDetail(el.dataset.pocketId);
+  });
+  root.querySelectorAll('[data-tx-id]').forEach((el) => {
+    el.onclick = () => openTransactionDetail(el.dataset.txId);
+  });
+  if (S().homeTab !== 'analytics') return;
+
+  const { from, to } = rangeBounds(S().range, S().customRange);
+  const tx = S().transactions;
+  const granularity = S().range === 'year' ? 'year' : S().range === 'week' ? 'week' : 'month';
+  const series = chartSeries(tx, from, to, granularity);
+  const bal = balanceSeries(S().pockets, tx, from, to, granularity);
+  const grid = getComputedStyle(document.body).getPropertyValue('--border').trim() || '#ECEEF2';
+  const text = getComputedStyle(document.body).getPropertyValue('--muted').trim() || '#8A9099';
+
+  drawChart('cashflow-chart', {
+    type: 'bar',
+    data: {
+      labels: series.labels,
+      datasets: [
+        { label: 'Pemasukan', data: series.income, backgroundColor: '#16A36A', borderRadius: 5, maxBarThickness: 18 },
+        { label: 'Pengeluaran', data: series.expense, backgroundColor: '#E05252', borderRadius: 5, maxBarThickness: 18 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${formatIDR(BigInt(Math.round(c.parsed.y)))}` } } },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: text, maxTicksLimit: 12, font: { size: 10 } } },
+        y: { beginAtZero: true, grid: { color: grid }, ticks: { color: text, font: { size: 10 }, callback: (v) => formatIDR(BigInt(Math.round(v))) } }
+      }
+    }
+  });
+
+  drawChart('balance-chart', {
+    type: 'line',
+    data: {
+      labels: bal.labels,
+      datasets: [{ label: 'Saldo kas', data: bal.values, borderColor: '#2563EB', backgroundColor: 'rgba(37,99,235,.12)', fill: true, tension: .3, pointRadius: 0, borderWidth: 2 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `Saldo: ${formatIDR(BigInt(Math.round(c.parsed.y)))}` } } },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: text, maxTicksLimit: 8, font: { size: 10 } } },
+        y: { grid: { color: grid }, ticks: { color: text, font: { size: 10 }, callback: (v) => formatIDR(BigInt(Math.round(v))) } }
+      }
+    }
+  });
+}
+
+export function openCustomRange() {
+  const c = S().customRange || {};
+  const html = `
+    <div class="sheet-head"><div><h2>Rentangustom</h2><p>Pilih tanggal mulai dan akhir.</p></div></div>
+    <form>
+      <div class="field-row">
+        <div class="field"><label>Dari</label><input class="input" type="date" name="from" value="${c.from || ''}" required></div>
+        <div class="field"><label>Sampai</label><input class="input" type="date" name="to" value="${c.to || ''}" required></div>
+      </div>
+      <div class="form-error" data-error></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-sheet">Batal</button>
+        <button type="submit" class="btn btn-primary">Terapkan</button>
+      </div>
+    </form>`;
+  openSheet(html, {
+    onMount(content) {
+      const form = content.querySelector('form');
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const from = form.from.value;
+        const to = form.to.value;
+        if (!from || !to) return;
+        if (new Date(from) > new Date(to)) {
+          content.querySelector('[data-error]').textContent = 'Tanggal mulai harus sebelum tanggal akhir.';
+          return;
+        }
+        S().customRange = { from, to };
+        S().range = 'custom';
+        closeSheet();
+        appCtx.refresh();
+      };
+    }
+  });
+}

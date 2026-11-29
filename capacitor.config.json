@@ -1,0 +1,17 @@
+{
+  "appId": "com.ruanguang.app",
+  "appName": "Ruang Uang",
+  "webDir": "www",
+  "backgroundColor": "#F7F8FA",
+  "loggingBehavior": "debug",
+  "server": {
+    "hostname": "localhost",
+    "iosScheme": "capacitor"
+  },
+  "ios": {
+    "contentInset": "never",
+    "preferredContentMode": "mobile",
+    "allowsLinkPreview": false,
+    "initialFocus": false
+  }
+}
