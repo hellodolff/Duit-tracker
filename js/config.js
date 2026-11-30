@@ -5,7 +5,7 @@ export const SUPABASE_ANON_KEY = 'sb_publishable_IdB5wrrosksdT2YhXk3w9Q_iReO0c55
 
 // Mode pribadi: login disembunyikan dan aplikasi langsung memakai satu profil lokal.
 // Ubah ke true saat mau publish/publikasi dengan login.
-const FILE_AUTH_ENABLED = false;
+const FILE_AUTH_ENABLED = true;
 
 const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
 const stored = (key) => {
