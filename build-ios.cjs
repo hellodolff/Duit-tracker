@@ -25,4 +25,4 @@ const walk = (dir) => {
   }
 };
 walk(out);
-console.log(`Folder www siap untuk Capacitor (${count} berkas).`);
+console.log(`Folder www siap untuk PWA/Capacitor (${count} berkas).`);

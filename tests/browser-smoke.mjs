@@ -99,11 +99,13 @@ try {
 
   const sw = await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
+    const source = await (await fetch('./sw.js')).text();
+    const cacheName = source.match(/const CACHE = '([^']+)'/)?.[1];
     const names = await caches.keys();
-    const cache = await caches.open('ruang-uang-v5');
-    return { names, count: (await cache.keys()).length };
+    const cache = await caches.open(cacheName);
+    return { names, cacheName, count: (await cache.keys()).length };
   });
-  assert.ok(sw.names.includes('ruang-uang-v5'));
+  assert.ok(sw.names.includes(sw.cacheName));
   assert.ok(sw.count >= 20);
   log('service worker offline cache', `${sw.count} files`);
 

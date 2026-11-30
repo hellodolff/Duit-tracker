@@ -222,7 +222,8 @@ async function boot() {
   try {
     await db.init();
     await refresh();
-    if ('serviceWorker' in navigator && ['https:', 'http:'].includes(location.protocol) && ['localhost', '127.0.0.1'].includes(location.hostname)) {
+    const secureContext = location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname);
+    if ('serviceWorker' in navigator && secureContext) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
   } catch (err) {
