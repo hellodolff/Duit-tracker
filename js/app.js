@@ -1,6 +1,6 @@
 import { db } from './db.js';
 import { auth } from './auth.js';
-import { MODE, APP_NAME } from './config.js';
+import { AUTH_ENABLED, MODE, APP_NAME } from './config.js';
 import { appCtx, destroyCharts, refreshAfterRender } from './ui.js';
 import { escapeHtml, icon, refreshIcons, openSheet, closeSheet, toast } from './utils.js';
 import { renderHome, mountHome, openCustomRange } from './pages/home.js';
@@ -26,6 +26,7 @@ appCtx.state = state;
 
 const root = () => document.getElementById('root');
 let authMode = 'signin';
+let guestOnboarded = false;
 
 async function loadData() {
   const [pockets, transactions, categories, debts, receivables, debtPayments, receivablePayments, investments, investmentTransactions, pocketTransfers] = await Promise.all([
@@ -48,6 +49,11 @@ async function refresh() {
     applyTheme(user.theme);
     await loadData();
     render();
+    if (!AUTH_ENABLED && !state.pockets.length && !guestOnboarded) {
+      guestOnboarded = true;
+      toast('Buat kantong pertama untuk mulai mencatat.', 'success');
+      openPocketForm();
+    }
   } catch (err) {
     renderFatal(err);
   }

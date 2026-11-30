@@ -9,6 +9,10 @@ const context = await browser.newContext({ viewport: { width: 390, height: 844 }
 
 await context.addInitScript(() => {
   Object.defineProperty(Crypto.prototype, 'subtle', { configurable: true, get: () => undefined });
+  try {
+    localStorage.setItem('ruang-uang-auth-enabled', '1');
+    localStorage.setItem('ruang-uang-force-local', '1');
+  } catch {}
 });
 
 const page = await context.newPage();

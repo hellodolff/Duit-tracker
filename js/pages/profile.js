@@ -1,6 +1,6 @@
 import { auth } from '../auth.js';
 import { db } from '../db.js';
-import { MODE, APP_VERSION, CURRENCY } from '../config.js';
+import { AUTH_ENABLED, MODE, APP_VERSION, CURRENCY } from '../config.js';
 import { appCtx, header, avatar, iconBox } from '../ui.js';
 import { TX_TYPES } from '../constants.js';
 import {
@@ -48,11 +48,14 @@ export function renderProfile() {
       <div class="list-row clickable" data-action="export-data">${iconBox('download', 'primary')}<div class="row-main"><div class="row-title">Ekspor data ke CSV</div><div class="row-sub">Transaksi, kantong, utang, piutang, investasi</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
       <div class="list-row clickable" data-action="app-info">${iconBox('info')}<div class="row-main"><div class="row-title">Tentang aplikasi</div><div class="row-sub">Versi ${APP_VERSION} · ${MODE === 'supabase' ? 'Supabase' : 'Mode lokal'}</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
     </div>
-    ${section('Akun')}
-    <div class="card">
-      <div class="list-row clickable" data-action="logout">${iconBox('log-out', 'danger')}<div class="row-main"><div class="row-title text-danger">Keluar</div><div class="row-sub">Akhiri sesi ini</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
-    </div>
-    <div class="auth-note">Data tersimpan ${MODE === 'supabase' ? 'di Supabase dengan Row Level Security.' : 'di perangkat ini. Tambahkan kredensial Supabase di js/config.js untuk sinkronisasi.'}</div>`;
+    ${AUTH_ENABLED ? `
+      ${section('Akun')}
+      <div class="card">
+        <div class="list-row clickable" data-action="logout">${iconBox('log-out', 'danger')}<div class="row-main"><div class="row-title text-danger">Keluar</div><div class="row-sub">Akhiri sesi ini</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
+      </div>` : ''}
+    <div class="auth-note">${AUTH_ENABLED
+      ? `Data tersimpan ${MODE === 'supabase' ? 'di Supabase dengan Row Level Security.' : 'di perangkat ini. Tambahkan kredensial Supabase di js/config.js untuk sinkronisasi.'}`
+      : 'Mode pribadi: login disembunyikan dan data tersimpan di perangkat ini. Set AUTH_ENABLED = true di js/config.js untuk mengaktifkan login.'}</div>`;
 }
 
 function section(title) {
@@ -86,16 +89,20 @@ export function mountProfile() {
       <div class="card">
         <div class="list-row"><div class="row-main"><div class="row-sub">Mode penyimpanan</div><div class="row-title">${MODE === 'supabase' ? 'Supabase PostgreSQL' : 'IndexedDB (lokal)'}</div></div></div>
         <div class="list-row"><div class="row-main"><div class="row-sub">Mata uang</div><div class="row-title">Rupiah (IDR), bilangan bulat</div></div></div>
-        <div class="list-row"><div class="row-main"><div class="row-sub">Keamanan kata sandi</div><div class="row-title">PBKDF2-SHA256, 120.000 iterasi</div></div></div>
+        <div class="list-row"><div class="row-main"><div class="row-sub">Login</div><div class="row-title">${AUTH_ENABLED ? 'Aktif' : 'Dinonaktifkan (mode pribadi)'}</div></div></div>
+        ${AUTH_ENABLED ? `<div class="list-row"><div class="row-main"><div class="row-sub">Keamanan kata sandi</div><div class="row-title">PBKDF2-SHA256, 120.000 iterasi</div></div></div>` : ''}
       </div>
       <p class="auth-note">Seluruh perhitungan saldo berasal dari ledger transaksi, bukan angka yang disimpan terpisah.</p>`);
   };
-  root.querySelector('[data-action="logout"]').onclick = async () => {
-    const ok = await confirmDialog('Keluar dari akun ini?', { title: 'Keluar', confirmLabel: 'Keluar' });
-    if (!ok) return;
-    await auth.signOut();
-    await appCtx.refresh();
-  };
+  const logout = root.querySelector('[data-action="logout"]');
+  if (logout) {
+    logout.onclick = async () => {
+      const ok = await confirmDialog('Keluar dari akun ini?', { title: 'Keluar', confirmLabel: 'Keluar' });
+      if (!ok) return;
+      await auth.signOut();
+      await appCtx.refresh();
+    };
+  }
 }
 
 export function applyTheme(theme) {

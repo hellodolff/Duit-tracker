@@ -1,9 +1,27 @@
-// Isi dua nilai di bawah untuk mengaktifkan mode Supabase.
+// Isi dua nilai di bawah untuk mengaktifkan Supabase saat login dipakai.
 // Kosongkan keduanya untuk memakai mode lokal (IndexedDB + auth lokal).
 export const SUPABASE_URL = 'https://skkhcxlxckjevtezsuuz.supabase.co';
 export const SUPABASE_ANON_KEY = 'sb_publishable_IdB5wrrosksdT2YhXk3w9Q_iReO0c55';
 
-export const MODE = SUPABASE_URL && SUPABASE_ANON_KEY ? 'supabase' : 'local';
+// Mode pribadi: login disembunyikan dan aplikasi langsung memakai satu profil lokal.
+// Ubah ke true saat mau publish/publikasi dengan login.
+const FILE_AUTH_ENABLED = false;
+
+const search = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : new URLSearchParams();
+const stored = (key) => {
+  try {
+    return typeof window !== 'undefined' && typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+  } catch {
+    return null;
+  }
+};
+
+const authOverride = search.has('auth') ? search.get('auth') === '1' : stored('ruang-uang-auth-enabled');
+export const AUTH_ENABLED = authOverride === null ? FILE_AUTH_ENABLED : authOverride === '1' || authOverride === true;
+
+const forceLocal = search.get('local') === '1' || stored('ruang-uang-force-local') === '1';
+export const MODE = !forceLocal && AUTH_ENABLED && SUPABASE_URL && SUPABASE_ANON_KEY ? 'supabase' : 'local';
+
 export const APP_NAME = 'Duit Tracker';
 export const APP_VERSION = '1.0.0';
 export const CURRENCY = 'IDR';

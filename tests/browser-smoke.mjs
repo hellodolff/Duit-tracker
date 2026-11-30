@@ -5,6 +5,12 @@ const BASE = process.env.APP_URL || 'http://localhost:4173';
 const errors = [];
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+await context.addInitScript(() => {
+  try {
+    localStorage.setItem('ruang-uang-auth-enabled', '1');
+    localStorage.setItem('ruang-uang-force-local', '1');
+  } catch {}
+});
 const page = await context.newPage();
 
 page.on('console', (msg) => {
@@ -94,10 +100,10 @@ try {
   const sw = await page.evaluate(async () => {
     await navigator.serviceWorker.ready;
     const names = await caches.keys();
-    const cache = await caches.open('ruang-uang-v4');
+    const cache = await caches.open('ruang-uang-v5');
     return { names, count: (await cache.keys()).length };
   });
-  assert.ok(sw.names.includes('ruang-uang-v4'));
+  assert.ok(sw.names.includes('ruang-uang-v5'));
   assert.ok(sw.count >= 20);
   log('service worker offline cache', `${sw.count} files`);
 

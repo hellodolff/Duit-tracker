@@ -1,9 +1,10 @@
 import { db, friendlySupabaseError } from './db.js';
-import { PBKDF2_ITERATIONS } from './config.js';
+import { AUTH_ENABLED, PBKDF2_ITERATIONS } from './config.js';
 import { uuid, nowISO } from './utils.js';
 import { pbkdf2Sha256 } from './pbkdf2.js';
 
 const SESSION_KEY = 'ruang-uang-session';
+const GUEST_ID = '00000000-0000-4000-8000-000000000001';
 
 const encoder = new TextEncoder();
 const toBase64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
@@ -43,8 +44,29 @@ function getSessionId() {
   return localStorage.getItem(SESSION_KEY);
 }
 
+async function guestUser() {
+  let profile = await db.get('profiles', GUEST_ID);
+  if (!profile) {
+    const now = nowISO();
+    profile = {
+      id: GUEST_ID,
+      full_name: 'Pengguna',
+      email: 'pengguna@lokal',
+      currency: 'IDR',
+      date_format: 'DD/MM/YYYY',
+      theme: 'light',
+      allow_negative: false,
+      created_at: now,
+      updated_at: now
+    };
+    await db.commit({ puts: { profiles: [profile] } });
+  }
+  return profile;
+}
+
 export const auth = {
   async currentUser() {
+    if (!AUTH_ENABLED) return guestUser();
     if (db.mode === 'supabase') {
       const client = db.getClient();
       const { data, error } = await client.auth.getUser();
@@ -66,6 +88,7 @@ export const auth = {
   },
 
   async signUp({ name, email, password }) {
+    if (!AUTH_ENABLED) throw new Error('Pendaftaran dinonaktifkan pada mode pribadi.');
     const cleanEmail = email.trim().toLowerCase();
     if (!name.trim()) throw new Error('Nama tidak boleh kosong.');
     if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) throw new Error('Alamat email tidak valid.');
@@ -111,6 +134,7 @@ export const auth = {
   },
 
   async signIn({ email, password }) {
+    if (!AUTH_ENABLED) throw new Error('Login dinonaktifkan pada mode pribadi.');
     const cleanEmail = email.trim().toLowerCase();
     if (db.mode === 'supabase') {
       try {
@@ -132,6 +156,7 @@ export const auth = {
   },
 
   async signOut() {
+    if (!AUTH_ENABLED) return;
     if (db.mode === 'supabase') {
       const { error } = await db.getClient().auth.signOut();
       if (error) throw new Error(error.message);

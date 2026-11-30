@@ -19,6 +19,15 @@ node server.cjs
 
 Buka `http://localhost:4173`. Jangan membuka `index.html` lewat `file://` karena login lokal memakai Web Crypto (atau fallback JS) yang hanya dijalankan di `localhost`/HTTPS.
 
+Kalau `start.bat` bilang **port sudah dipakai / EADDRINUSE**, berarti server memang sudah berjalan — cukup buka alamat tersebut. Kalau ingin port lain:
+
+```bat
+set PORT=4174
+node server.cjs
+```
+
+Kalau muncul **'node' is not recognized**, install Node.js 18+ dari https://nodejs.org lalu tutup dan buka kembali terminal/`start.bat`.
+
 Pada pertama kali masuk, pilih **Daftar**, lalu buat kantong pertama. Tidak ada data contoh/dummy.
 
 ## Di iPhone tanpa build (PWA)
@@ -38,6 +47,7 @@ npm test
 node tests/browser-smoke.mjs
 node tests/browser-full.mjs
 node tests/browser-native-fallback.mjs
+node tests/browser-private-mode.mjs
 ```
 
 `npm test` menguji logika finansial murni, kompatibilitas PBKDF2, dan sintaks semua file SQL/PL/pgSQL dengan parser Postgres asli. Test browser memakai Playwright + Microsoft Edge yang sudah terpasang (`playwright` hanya dependency development). `browser-native-fallback.mjs` menyimulasikan WKWebView tanpa `crypto.subtle`.
@@ -65,6 +75,16 @@ Di Xcode:
 4. Pilih iPhone simulator/perangkat lalu **Run**. Untuk rilis: **Product → Archive → Distribute App**.
 
 Aplikasi native memuat web melalui `capacitor://localhost` (secure context). Jika `crypto.subtle` tidak tersedia pada WKWebView tertentu, `js/pbkdf2.js` otomatis dipakai dengan jumlah iterasi yang sama, sehingga akun lama tetap bisa masuk. Service worker sengaja tidak didaftarkan pada skema `capacitor://`; aset sudah ikut di dalam bundle native. Data lokal disimpan IndexedDB di perangkat—jika data browser/WebView dihapus, datanya ikut hilang kecuali mode Supabase aktif.
+
+## Mode pribadi (default)
+
+`AUTH_ENABLED = false` di `js/config.js` membuat aplikasi langsung dibuka tanpa halaman login. Profil lokal bernama **Pengguna** dibuat otomatis di IndexedDB, menu **Keluar** disembunyikan, dan kantong pertama langsung ditawarkan saat pertama dibuka.
+
+Kredensial Supabase yang sudah diisi tetap disimpan, tetapi tidak dipakai selama login dinonaktifkan (RLS Supabase memerlukan sesi login). Saat mau publish dan mengaktifkan login kembali:
+
+1. Set `FILE_AUTH_ENABLED = true` di `js/config.js`.
+2. Muat ulang aplikasi. Halaman login muncul kembali.
+3. Jika `SUPABASE_URL` dan `SUPABASE_ANON_KEY` terisi, `MODE` otomatis kembali ke `supabase`.
 
 ## Mode lokal vs Supabase
 

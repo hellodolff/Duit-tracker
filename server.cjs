@@ -11,7 +11,7 @@ const types = {
   '.sql': 'text/plain; charset=utf-8', '.map': 'application/json; charset=utf-8'
 };
 
-http.createServer((req, res) => {
+const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   let file = decodeURIComponent(url.pathname);
   if (file === '/') file = '/index.html';
@@ -32,6 +32,18 @@ http.createServer((req, res) => {
     });
     fs.createReadStream(full).pipe(res);
   });
-}).listen(port, () => {
+});
+
+server.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    console.error(`Port ${port} sudah dipakai. Kemungkinan server sudah berjalan.`);
+    console.error(`Buka http://localhost:${port}, atau jalankan: set PORT=4174 && node server.cjs`);
+  } else {
+    console.error(err);
+  }
+  process.exit(1);
+});
+
+server.listen(port, () => {
   console.log(`Ruang Uang berjalan di http://localhost:${port}`);
 });
