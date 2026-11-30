@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import pgQuery from 'libpg-query';
 
 const dir = new URL('../supabase/', import.meta.url);
-const files = ['schema.sql', 'policies.sql', 'functions.sql'];
+const files = ['schema.sql', 'policies.sql', 'functions.sql', 'fix-permissions.sql'];
 
 test('semua migrasi Supabase dapat di-parse Postgres', async () => {
   await pgQuery.loadModule();

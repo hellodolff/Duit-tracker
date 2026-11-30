@@ -1,0 +1,30 @@
+-- Jalankan setelah functions.sql di Supabase SQL Editor.
+-- Aman dijalankan ulang. Diperlukan jika muncul: permission denied for table profiles.
+
+grant usage on schema public to authenticated;
+
+do $$
+declare t text;
+begin
+  foreach t in array array[
+    'profiles','pockets','categories','transactions','debts','receivables',
+    'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers'
+  ] loop
+    execute format('grant select, insert, update, delete on public.%I to authenticated', t);
+  end loop;
+end $$;
+
+-- Pastikan RLS dan policy profil tetap benar (id profil = auth.uid()).
+alter table public.profiles enable row level security;
+
+drop policy if exists "profile own select" on public.profiles;
+create policy "profile own select" on public.profiles
+  for select to authenticated using (id = auth.uid());
+
+drop policy if exists "profile own update" on public.profiles;
+create policy "profile own update" on public.profiles
+  for update to authenticated using (id = auth.uid()) with check (id = auth.uid());
+
+-- Pastikan fungsi RPC tetap bisa dipanggil pengguna login.
+grant execute on function public.recalculate_pocket_balances() to authenticated;
+grant execute on function public.apply_financial_changes(jsonb) to authenticated;

@@ -148,7 +148,10 @@ Lakukan ini jika memakai login/cloud.
    supabase/schema.sql
    supabase/policies.sql
    supabase/functions.sql
+   supabase/fix-permissions.sql
    ```
+
+   `fix-permissions.sql` memberi grant tabel ke role `authenticated`. Tanpa ini, Supabase bisa mengembalikan **permission denied for table profiles** walaupun policy RLS sudah benar. Aman dijalankan ulang.
 
 2. Di `js/config.js`, pastikan:
 
@@ -246,6 +249,7 @@ Langkah ini wajib karena file `js/` dan `assets/` tidak memakai nama file ber-ha
 | Service worker tidak aktif | Bukan HTTPS / `sw.js` ter-blokir | Pakai URL HTTPS, cek header `Service-Worker-Allowed` |
 | UI lama terus muncul | Cache lama | Naikkan `CACHE` di `sw.js`, deploy ulang, hard reload |
 | Tidak ada menu Install di Android | Belum HTTPS atau SW belum aktif | Cek DevTools → Application → Service Workers |
+| `permission denied for table profiles` / tabel lain | Role `authenticated` belum punya grant tabel | Jalankan `supabase/fix-permissions.sql` di SQL Editor, lalu muat ulang |
 | `sb.from(...).select(...).catch is not a function` | Klien Supabase v2 returns thenable, bukan Promise | Sudah diperbaiki di `js/db.js` dengan `try/catch`; tarik update lalu deploy ulang |
 | `Failed to fetch` saat daftar/login | Origin belum diizinkan Supabase | Tambahkan domain deployment ke Redirect URLs |
 | Link verifikasi email kembali ke localhost | Site URL Supabase belum diganti | Set Site URL ke domain deployment |
@@ -263,7 +267,7 @@ Langkah ini wajib karena file `js/` dan `assets/` tidak memakai nama file ber-ha
 - [ ] Service worker status **activated**
 - [ ] `manifest.json` dan ikon 192/512 bisa dibuka
 - [ ] `FILE_AUTH_ENABLED` sudah sesuai kebutuhan
-- [ ] Supabase SQL `schema.sql` → `policies.sql` → `functions.sql` sudah dijalankan
+- [ ] Supabase SQL `schema.sql` → `policies.sql` → `functions.sql` → `fix-permissions.sql` sudah dijalankan
 - [ ] Site URL dan Redirect URLs Supabase sudah memakai domain deployment
 - [ ] Tidak ada error di browser console
 - [ ] Transaksi inti + ekspor CSV sudah diuji dari HP
@@ -505,9 +509,10 @@ Secara default aplikasi berjalan lokal: IndexedDB + login PBKDF2-SHA256. Data te
 Untuk memakai Supabase:
 
 1. Buat project Supabase, lalu jalankan berurutan di SQL Editor:
-   `supabase/schema.sql`, `supabase/policies.sql`, `supabase/functions.sql`.
+   `supabase/schema.sql`, `supabase/policies.sql`, `supabase/functions.sql`, `supabase/fix-permissions.sql`.
+   File terakhir mencegah error **permission denied for table profiles**.
 2. Isi `SUPABASE_URL` dan `SUPABASE_ANON_KEY` di `js/config.js` dengan **anon/public key** atau **publishable key** (jangan pernah service_role key).
-3. Di Supabase Dashboard → **Authentication → URL Configuration**, tambahkan origin yang dipakai ke **Redirect URLs**/Allow List: `http://localhost:4173`, `http://<IP-LAN>:4173`, dan `capacitor://localhost` jika sudah jadi app iOS. Tanpa ini, browser bisa menampilkan **Failed to fetch**.
+3. Di Supabase Dashboard → **Authentication → URL Configuration**, tambahkan origin yang dipakai ke **Redirect URLs**/Allow List: `http://localhost:4173`, `http://<IP-LAN>:4173`, domain deployment (`https://<NAMA>.vercel.app` / `https://<NAMA>.netlify.app`), dan `capacitor://localhost` jika sudah jadi app iOS. Tanpa ini, browser bisa menampilkan **Failed to fetch**.
 4. Muat ulang aplikasi. `MODE` akan otomatis berubah ke `supabase`. Klien Supabase sudah dibundel di `assets/js/supabase.js` (tidak bergantung CDN/esm.sh saat runtime). `npm run vendor:supabase` memperbarui bundel tersebut dari `@supabase/supabase-js` yang terpasang.
 5. Registrasi/login sekarang memakai Supabase Auth; setiap tabel dilindungi RLS dan seluruh perubahan finansial dikirim lewat RPC `apply_financial_changes` secara atomik, lalu saldo kantong dihitung ulang dari ledger di database.
 6. Jika email confirmation aktif, setelah daftar user harus membuka email verifikasi dulu sebelum bisa masuk. Pesan ini akan ditampilkan aplikasi, bukan error.
