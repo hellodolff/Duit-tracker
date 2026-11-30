@@ -229,7 +229,7 @@ Lalu:
 
 Kalau UI lama masih muncul:
 
-1. Naikkan versi cache di baris pertama `sw.js`, misalnya `ruang-uang-v6` → `ruang-uang-v7`.
+1. Naikkan versi cache di baris pertama `sw.js`, misalnya `ruang-uang-v7` → `ruang-uang-v8`.
 2. Deploy ulang.
 3. Di browser, lakukan hard reload atau hapus app dari home screen lalu tambahkan lagi.
 
@@ -246,6 +246,7 @@ Langkah ini wajib karena file `js/` dan `assets/` tidak memakai nama file ber-ha
 | Service worker tidak aktif | Bukan HTTPS / `sw.js` ter-blokir | Pakai URL HTTPS, cek header `Service-Worker-Allowed` |
 | UI lama terus muncul | Cache lama | Naikkan `CACHE` di `sw.js`, deploy ulang, hard reload |
 | Tidak ada menu Install di Android | Belum HTTPS atau SW belum aktif | Cek DevTools → Application → Service Workers |
+| `sb.from(...).select(...).catch is not a function` | Klien Supabase v2 returns thenable, bukan Promise | Sudah diperbaiki di `js/db.js` dengan `try/catch`; tarik update lalu deploy ulang |
 | `Failed to fetch` saat daftar/login | Origin belum diizinkan Supabase | Tambahkan domain deployment ke Redirect URLs |
 | Link verifikasi email kembali ke localhost | Site URL Supabase belum diganti | Set Site URL ke domain deployment |
 | `email rate limit exceeded` | SMTP bawaan Supabase | Custom SMTP atau matikan Confirm email untuk testing |

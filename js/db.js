@@ -161,15 +161,23 @@ export function createSupabaseDB() {
     get isReady() { return authReady; },
     async getAll(table) {
       const sb = await ensure();
-      const { data, error } = await sb.from(table).select('*').catch((err) => ({ data: null, error: err }));
-      if (error) throw friendlySupabaseError(error);
-      return (data || []).map((r) => normalizeRow(table, r));
+      try {
+        const { data, error } = await sb.from(table).select('*');
+        if (error) throw error;
+        return (data || []).map((r) => normalizeRow(table, r));
+      } catch (err) {
+        throw friendlySupabaseError(err);
+      }
     },
     async get(table, id) {
       const sb = await ensure();
-      const { data, error } = await sb.from(table).select('*').eq('id', id).maybeSingle().catch((err) => ({ data: null, error: err }));
-      if (error) throw friendlySupabaseError(error);
-      return normalizeRow(table, data);
+      try {
+        const { data, error } = await sb.from(table).select('*').eq('id', id).maybeSingle();
+        if (error) throw error;
+        return normalizeRow(table, data);
+      } catch (err) {
+        throw friendlySupabaseError(err);
+      }
     },
     async commit(changes = {}) {
       const sb = await ensure();
@@ -177,8 +185,12 @@ export function createSupabaseDB() {
         puts: Object.fromEntries(Object.entries(changes.puts || {}).map(([table, rows]) => [table, rows.map((r) => serializeRow(r))])),
         deletes: changes.deletes || {}
       };
-      const { error } = await sb.rpc('apply_financial_changes', { p_changes: payload }).catch((err) => ({ error: err }));
-      if (error) throw friendlySupabaseError(error);
+      try {
+        const { error } = await sb.rpc('apply_financial_changes', { p_changes: payload });
+        if (error) throw error;
+      } catch (err) {
+        throw friendlySupabaseError(err);
+      }
     },
     async clearAll() { throw new Error('Penghapasan seluruh data tidak tersedia pada mode Supabase.'); }
   };
