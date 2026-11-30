@@ -1,7 +1,12 @@
 {
+  "$schema": "openapi.vercel.sh/vercel.json",
+  "framework": null,
   "buildCommand": "npm run build:pwa",
   "outputDirectory": "www",
   "installCommand": "npm install",
+  "rewrites": [
+    { "source": "/", "destination": "/index.html" }
+  ],
   "headers": [
     {
       "source": "/sw.js",

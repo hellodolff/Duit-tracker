@@ -103,13 +103,17 @@ Keduanya juga mengatur `sw.js` agar tidak di-cache browser (`no-cache`) dan bole
    ```
 
 3. Di Vercel, klik **Add New → Project**, pilih repo tersebut.
-4. Biarkan pengaturan terdeteksi dari `vercel.json`, atau cek manual:
-   - **Framework Preset**: Other
+4. Pastikan `vercel.json` ikut ter-commit dan ter-push. File ini memaksa:
+   - **Framework Preset**: `Other` (`"framework": null`)
    - **Build Command**: `npm run build:pwa`
    - **Output Directory**: `www`
    - **Install Command**: `npm install`
+
+   Cek juga di dashboard **Project Settings → Build and Deployment** agar tidak ada override lama. Kalau sudah pernah deploy dengan setting lain, klik **Redeploy** setelah push.
 5. Klik **Deploy**.
-6. Setelah selesai, buka URL yang diberikan, misalnya `https://ruang-uang.vercel.app`.
+6. Setelah selesai, buka **URL dasar** yang diberikan, misalnya `https://ruang-uang.vercel.app`.
+
+Aplikasi memakai routing hash (`#home`, `#transactions`, `#pockets`, `#investments`, `#profile`), **bukan** path seperti `/dashboard` atau `/home`. Kalau mengunjungi `https://domain.vercel.app/dashboard`, Vercel akan mengembalikan 404. Buka URL dasar lalu pilih menu di navigasi bawah.
 
 Tidak perlu environment variable. `SUPABASE_URL` dan `SUPABASE_ANON_KEY` memang nilai publik (anon/publishable key) dan sudah ada di `js/config.js`. **Jangan pernah memasukkan service_role key.**
 
@@ -235,7 +239,9 @@ Langkah ini wajib karena file `js/` dan `assets/` tidak memakai nama file ber-ha
 
 | Gejala | Penyebab | Solusi |
 |---|---|---|
-| 404 setelah deploy | Output directory salah | Mustah `www`, bukan root proyek |
+| Muncul teks **“Tidak ditemukan”** | Vercel masih menjalankan `server.cjs`, bukan static `www/` | Pastikan `vercel.json` ter-push, Framework Preset `Other`, Output `www`, lalu Redeploy |
+| 404 setelah deploy | Output directory salah | Harus `www`, bukan root proyek |
+| 404 saat membuka `/dashboard` atau `/home` | Aplikasi memakai routing hash, bukan path | Buka URL dasar lalu klik menu bawah (`#home`, dll.) |
 | Halaman putih | `www/index.html` tidak ikut ter-upload | Jalankan `npm run build:pwa`, cek isi `www/` |
 | Service worker tidak aktif | Bukan HTTPS / `sw.js` ter-blokir | Pakai URL HTTPS, cek header `Service-Worker-Allowed` |
 | UI lama terus muncul | Cache lama | Naikkan `CACHE` di `sw.js`, deploy ulang, hard reload |
@@ -526,7 +532,7 @@ Aplikasi menerjemahkan error ini menjadi pesan yang menjelaskan penyebabnya.
 - `js/pages/` — perender tiap halaman.
 - `js/app.js` — sesi, routing, aksi global, PWA.
 - `capacitor.config.json`, `build-ios.cjs`, `www/` — konfigurasi dan bundle aplikasi iOS/PWA.
-- `vercel.json`, `netlify.toml` — konfigurasi deploy PWA statis ke Vercel/Netlify.
+- `vercel.json`, `.vercelignore`, `netlify.toml` — konfigurasi deploy PWA statis ke Vercel/Netlify.
 - `vendor-supabase.cjs` — menyalin klien Supabase ke `assets/js/supabase.js`.
 - `assets/icons/icon-1024-appstore.png` — ikon opaque 1024×1024 untuk App Store.
 - `supabase/` — migrasi SQL lengkap.

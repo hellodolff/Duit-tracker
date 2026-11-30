@@ -1,0 +1,7 @@
+node_modules
+tests
+supabase
+ios
+server.cjs
+start.bat
+*.md
