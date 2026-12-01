@@ -29,7 +29,7 @@ begin
               where pr.id = auth.uid()
            ), false)
   ) then
-    raise exception 'Saldo pocket tidak mencukupi.';
+    raise exception 'Saldo wallet tidak mencukupi.';
   end if;
 end $$;
 
@@ -43,7 +43,8 @@ declare
   v_id uuid;
   allowed text[] := array[
     'pockets','categories','transactions','debts','receivables',
-    'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers'
+    'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers',
+    'savings_goals','goal_allocations'
   ];
 begin
   if auth.uid() is null then

@@ -63,10 +63,11 @@ try {
   assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp750.000');
   log('expense', 'ok');
 
-  await page.locator('[data-action="add-pocket"]').first().click();
+  await page.locator('[data-nav="money"]').click();
+  await page.locator('[data-action="add-wallet"]').first().click();
   await page.locator('#sheet input[name="name"]').fill('Tabungan');
   await submitSheet();
-  log('second pocket', 'ok');
+  log('second wallet', 'ok');
 
   await page.locator('[data-action="transfer"]').first().click();
   await fillMoney('100000');
@@ -75,9 +76,41 @@ try {
   await page.locator('#sheet select[name="pocket_id"]').selectOption(from);
   await page.locator('#sheet select[name="to_pocket_id"]').selectOption(to);
   await submitSheet();
-  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp750.000');
+  assert.equal((await page.locator('[data-testid="total-cash"]').innerText()).trim(), 'Rp750.000');
   log('transfer keeps total cash', 'ok');
 
+  await page.waitForSelector('[data-action="money-tab"]');
+  assert.equal(await page.locator('[data-action="money-tab"]').count(), 2);
+  assert.equal(await page.locator('#bottom-nav .nav-item').count(), 5);
+  assert.equal((await page.locator('#bottom-nav .nav-item').nth(2).innerText()).trim(), 'Uang');
+  log('uang page has wallet and kantong tabs', 'ok');
+
+  await page.locator('[data-action="money-tab"][data-tab="goals"]').click();
+  await page.locator('[data-action="add-goal"]').first().click();
+  await page.locator('#sheet input[name="name"]').fill('Dana Darurat');
+  await fillMoney('500000');
+  await submitSheet();
+  await page.waitForSelector('[data-goal-id]');
+  log('create kantong', 'ok');
+
+  await page.locator('[data-goal-id]').first().click();
+  await page.locator('#sheet [data-action="allocate-goal"]').click();
+  await fillMoney('200000');
+  await submitSheet();
+  assert.match(await page.locator('[data-goal-id]').first().innerText(), /Rp200\.000/);
+  await page.locator('[data-action="money-tab"][data-tab="wallet"]').click();
+  assert.equal((await page.locator('[data-testid="total-cash"]').innerText()).trim(), 'Rp750.000');
+  log('isi kantong does not change total cash', 'ok');
+
+  await page.locator('[data-action="money-tab"][data-tab="goals"]').click();
+  await page.locator('[data-goal-id]').first().click();
+  await page.locator('#sheet [data-action="withdraw-goal"]').click();
+  await fillMoney('50000');
+  await submitSheet();
+  assert.match(await page.locator('[data-goal-id]').first().innerText(), /Rp150\.000/);
+  log('tarik dari kantong', 'ok');
+
+  await page.locator('[data-nav="home"]').click();
   await page.locator('[data-action="home-tab"][data-tab="analytics"]').click();
   await page.waitForSelector('#cashflow-chart');
   assert.equal(await page.locator('#cashflow-chart').count(), 1);

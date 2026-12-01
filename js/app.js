@@ -5,11 +5,12 @@ import { appCtx, destroyCharts, refreshAfterRender } from './ui.js';
 import { escapeHtml, icon, refreshIcons, openSheet, closeSheet, toast } from './utils.js';
 import { renderHome, mountHome, openCustomRange } from './pages/home.js';
 import { renderTransactions, mountTransactions } from './pages/transactions.js';
-import { renderPockets, mountPockets } from './pages/pockets.js';
+import { renderMoney, mountMoney } from './pages/money.js';
 import { renderInvestments, mountInvestments, openAllPrices } from './pages/investments.js';
 import { renderProfile, mountProfile, applyTheme } from './pages/profile.js';
 import {
-  openSimpleTransaction, openTransferForm, openDebtForm, openReceivableForm, openPocketForm
+  openSimpleTransaction, openTransferForm, openDebtForm, openReceivableForm, openPocketForm,
+  openGoalForm, openGoalAllocationForm
 } from './forms.js';
 import { openInvestmentForm } from './investment-forms.js';
 
@@ -17,6 +18,8 @@ const state = {
   user: null,
   pockets: [], transactions: [], categories: [], debts: [], receivables: [],
   debtPayments: [], receivablePayments: [], investments: [], investmentTx: [], pocketTransfers: [],
+  goals: [], goalAllocations: [],
+  moneyTab: 'wallet',
   homeTab: 'summary',
   range: 'month',
   customRange: { from: '', to: '' },
@@ -29,15 +32,22 @@ let authMode = 'signin';
 let guestOnboarded = false;
 
 async function loadData() {
-  const [pockets, transactions, categories, debts, receivables, debtPayments, receivablePayments, investments, investmentTransactions, pocketTransfers] = await Promise.all([
+  const safe = (promise) => promise.catch(() => []);
+  const [
+    pockets, transactions, categories, debts, receivables, debtPayments, receivablePayments,
+    investments, investmentTransactions, pocketTransfers, goals, goalAllocations
+  ] = await Promise.all([
     db.getAll('pockets'), db.getAll('transactions'), db.getAll('categories'), db.getAll('debts'),
     db.getAll('receivables'), db.getAll('debt_payments'), db.getAll('receivable_payments'),
-    db.getAll('investments'), db.getAll('investment_transactions'), db.getAll('pocket_transfers')
+    db.getAll('investments'), db.getAll('investment_transactions'), db.getAll('pocket_transfers'),
+    safe(db.getAll('savings_goals')), safe(db.getAll('goal_allocations'))
   ]);
   Object.assign(state, {
     pockets: pockets.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
     transactions, categories, debts, receivables, debtPayments, receivablePayments,
-    investments, investmentTx: investmentTransactions, pocketTransfers
+    investments, investmentTx: investmentTransactions, pocketTransfers,
+    goals: goals.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
+    goalAllocations
   });
 }
 
@@ -51,7 +61,7 @@ async function refresh() {
     render();
     if (!AUTH_ENABLED && !state.pockets.length && !guestOnboarded) {
       guestOnboarded = true;
-      toast('Buat kantong pertama untuk mulai mencatat.', 'success');
+      toast('Buat wallet pertama untuk mulai mencatat.', 'success');
       openPocketForm();
     }
   } catch (err) {
@@ -61,8 +71,9 @@ async function refresh() {
 appCtx.refresh = refresh;
 
 function currentPage() {
-  const name = location.hash.replace('#', '') || 'home';
-  return ['home', 'transactions', 'pockets', 'investments', 'profile'].includes(name) ? name : 'home';
+  const raw = location.hash.replace('#', '') || 'home';
+  const name = raw === 'pockets' ? 'money' : raw;
+  return ['home', 'transactions', 'money', 'investments', 'profile'].includes(name) ? name : 'home';
 }
 
 function render() {
@@ -72,7 +83,7 @@ function render() {
   const pages = {
     home: [renderHome, mountHome],
     transactions: [renderTransactions, mountTransactions],
-    pockets: [renderPockets, mountPockets],
+    money: [renderMoney, mountMoney],
     investments: [renderInvestments, mountInvestments],
     profile: [renderProfile, mountProfile]
   };
@@ -142,7 +153,7 @@ function renderAuth() {
       await loadData();
       render();
       if (isSignup && !state.pockets.length) {
-        toast('Akun dibuat. Sekarang buat kantong pertama.', 'success');
+        toast('Akun dibuat. Sekarang buat wallet pertama.', 'success');
         openPocketForm();
       }
     } catch (err) {
@@ -194,7 +205,12 @@ const actions = {
   'add-expense': () => openSimpleTransaction('expense'),
   'add-debt': () => openDebtForm(),
   'add-receivable': () => openReceivableForm(),
+  'add-wallet': () => openPocketForm(),
   'add-pocket': () => openPocketForm(),
+  'add-goal': () => openGoalForm(),
+  'allocate-goal': (el) => openGoalAllocationForm(el.dataset.id, 'deposit'),
+  'withdraw-goal': (el) => openGoalAllocationForm(el.dataset.id, 'withdraw'),
+  'money-tab': (el) => { state.moneyTab = el.dataset.tab; render(); },
   'transfer': () => openTransferForm(),
   'add-investment': () => openInvestmentForm(),
   'invest-price-all': () => openAllPrices(),

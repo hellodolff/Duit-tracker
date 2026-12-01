@@ -1,4 +1,4 @@
-const CACHE = 'ruang-uang-v7';
+const CACHE = 'ruang-uang-v8';
 const SHELL = [
   './', './index.html', './manifest.json',
   './assets/css/styles.css',
@@ -6,7 +6,7 @@ const SHELL = [
   './assets/icons/icon-192.png', './assets/icons/icon-512.png', './assets/icons/apple-touch-icon.png', './assets/icons/icon.svg',
   './js/app.js', './js/config.js', './js/constants.js', './js/utils.js', './js/finance.js',
   './js/db.js', './js/auth.js', './js/pbkdf2.js', './js/ui.js', './js/forms.js', './js/investment-forms.js',
-  './js/pages/home.js', './js/pages/transactions.js', './js/pages/pockets.js',
+  './js/pages/home.js', './js/pages/transactions.js', './js/pages/money.js',
   './js/pages/investments.js', './js/pages/profile.js'
 ];
 

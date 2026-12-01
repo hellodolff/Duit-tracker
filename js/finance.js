@@ -46,13 +46,14 @@ export function computePocketBalances(pockets, transactions) {
   return balances;
 }
 
-export function projectedBalances(pockets, transactions, candidate, { allowNegative = false, replaceId = null } = {}) {
-  const base = computePocketBalances(pockets, transactions.filter((t) => t.id !== replaceId));
+export function projectedBalances(pockets, transactions, candidate, { allowNegative = false, replaceId = null, allocations = [] } = {}) {
+  const ledger = computePocketBalances(pockets, transactions.filter((t) => t.id !== replaceId));
+  const base = allocations.length ? availableBalances(ledger, allocations) : ledger;
   const delta = cashDelta(candidate);
   for (const [pocketId, change] of Object.entries(delta)) {
-    if (!base.has(pocketId)) throw new Error('Pocket sumber atau tujuan tidak ditemukan.');
+    if (!base.has(pocketId)) throw new Error('Wallet sumber atau tujuan tidak ditemukan.');
     const next = base.get(pocketId) + big(change);
-    if (next < 0n && !allowNegative) throw new Error('Saldo pocket tidak mencukupi.');
+    if (next < 0n && !allowNegative) throw new Error('Saldo wallet tidak mencukupi.');
     base.set(pocketId, next);
   }
   return base;
@@ -60,6 +61,75 @@ export function projectedBalances(pockets, transactions, candidate, { allowNegat
 
 export function totalCash(balances) {
   return [...balances.values()].reduce((sum, v) => sum + big(v), 0n);
+}
+
+// Total dana yang sudah dialokasikan ke kantong, per wallet.
+export function allocatedByWallet(allocations) {
+  const totals = new Map();
+  for (const allocation of allocations) {
+    const sign = allocation.direction === 'withdraw' ? -1n : 1n;
+    const walletId = allocation.wallet_id;
+    totals.set(walletId, (totals.get(walletId) || 0n) + sign * big(allocation.amount));
+  }
+  return totals;
+}
+
+// Saldo wallet yang belum dialokasikan ke kantong.
+export function availableBalances(balances, allocations) {
+  const allocated = allocatedByWallet(allocations);
+  const available = new Map();
+  for (const [walletId, balance] of balances) {
+    available.set(walletId, big(balance) - (allocated.get(walletId) || 0n));
+  }
+  for (const [walletId, amount] of allocated) {
+    if (!available.has(walletId)) available.set(walletId, -amount);
+  }
+  return available;
+}
+
+export function totalAllocated(allocations) {
+  return [...allocatedByWallet(allocations).values()].reduce((sum, value) => sum + value, 0n);
+}
+
+// Saldo tiap kantong = total setoran - total penarikan.
+export function goalBalances(goals, allocations) {
+  const balances = new Map(goals.map((goal) => [goal.id, 0n]));
+  for (const allocation of allocations) {
+    const sign = allocation.direction === 'withdraw' ? -1n : 1n;
+    const goalId = allocation.goal_id;
+    balances.set(goalId, (balances.get(goalId) || 0n) + sign * big(allocation.amount));
+  }
+  return balances;
+}
+
+export function totalGoalTarget(goals) {
+  return goals.reduce((sum, goal) => sum + big(goal.target_amount), 0n);
+}
+
+export function goalPct(balance, target) {
+  const value = big(balance);
+  const goal = big(target);
+  if (goal <= 0n) return 0;
+  const pct = Number((value * 100n) / goal);
+  return Math.max(0, Math.min(100, pct));
+}
+
+export function monthsUntil(targetDate, now = new Date()) {
+  if (!targetDate) return 0;
+  const target = new Date(targetDate);
+  if (Number.isNaN(target.getTime()) || target.getTime() < now.getTime()) return 0;
+  const months = (target.getFullYear() - now.getFullYear()) * 12 + (target.getMonth() - now.getMonth());
+  return Math.max(1, months);
+}
+
+// Saran setoran bulanan agar target tercapai tepat waktu. Null bila tanpa target tanggal.
+export function goalMonthlySuggestion(goal, balance, now = new Date()) {
+  const remaining = big(goal.target_amount) - big(balance);
+  if (remaining <= 0n) return 0n;
+  const months = monthsUntil(goal.target_date, now);
+  if (!months) return 0n;
+  const divisor = BigInt(months);
+  return (remaining + divisor - 1n) / divisor;
 }
 
 export function debtRemaining(debt, payments = []) {

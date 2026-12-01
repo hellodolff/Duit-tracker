@@ -10,6 +10,8 @@ alter table public.receivable_payments enable row level security;
 alter table public.investments enable row level security;
 alter table public.investment_transactions enable row level security;
 alter table public.pocket_transfers enable row level security;
+alter table public.savings_goals enable row level security;
+alter table public.goal_allocations enable row level security;
 
 drop policy if exists "profile own select" on public.profiles;
 create policy "profile own select" on public.profiles for select to authenticated using (id = auth.uid());
@@ -21,7 +23,8 @@ declare t text;
 begin
   foreach t in array array[
     'pockets','categories','transactions','debts','receivables',
-    'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers'
+    'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers',
+    'savings_goals','goal_allocations'
   ] loop
     execute format('drop policy if exists %I on public.%I', 'own_select_' || t, t);
     execute format('create policy %I on public.%I for select to authenticated using (user_id = auth.uid())', 'own_select_' || t, t);

@@ -1,13 +1,16 @@
 import { db } from './db.js';
 import { appCtx, iconBox, signedAmount } from './ui.js';
 import {
-  INCOME_CATEGORIES, EXPENSE_CATEGORIES, TX_TYPES, POCKET_COLORS, POCKET_ICONS
+  INCOME_CATEGORIES, EXPENSE_CATEGORIES, TX_TYPES, POCKET_COLORS, WALLET_ICONS, GOAL_COLORS, GOAL_ICONS
 } from './constants.js';
 import {
   uuid, nowISO, escapeHtml, icon, formatIDR, parseRupiah, formatDate, dayLabel,
   openSheet, closeSheet, confirmDialog, toast, refreshIcons
 } from './utils.js';
-import { projectedBalances, debtRemaining, receivableRemaining } from './finance.js';
+import {
+  projectedBalances, debtRemaining, receivableRemaining, computePocketBalances,
+  availableBalances, allocatedByWallet, goalBalances, goalPct, goalMonthlySuggestion
+} from './finance.js';
 
 const S = () => appCtx.state;
 const user = () => S().user;
@@ -26,11 +29,16 @@ function moneyInput(value = '', id = 'amount') {
   return `<input class="input input-money" id="${id}" name="${id}" inputmode="numeric" autocomplete="off" placeholder="0" value="${amount ? formatIDR(amount) : ''}">`;
 }
 
+function walletAvailable() {
+  const ledger = computePocketBalances(S().pockets, S().transactions);
+  return availableBalances(ledger, S().goalAllocations);
+}
+
 function pocketOptions(selected = '', includePlaceholder = true) {
-  const pockets = S().pockets;
+  const available = walletAvailable();
   return `<select class="select" name="pocket_id" id="pocket_id">
-    ${includePlaceholder ? '<option value="">Pilih kantong</option>' : ''}
-    ${pockets.map((p) => `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${escapeHtml(p.name)} · ${formatIDR(p.balance || 0n)}</option>`).join('')}
+    ${includePlaceholder ? '<option value="">Pilih wallet</option>' : ''}
+    ${S().pockets.map((p) => `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${escapeHtml(p.name)} · tersedia ${formatIDR(available.get(p.id) || 0n)}</option>`).join('')}
   </select>`;
 }
 
@@ -95,7 +103,7 @@ export function openSimpleTransaction(type, txId = null, preset = {}) {
     <form>
       ${field('Nominal (Rp)', moneyInput(amountValue))}
       ${field('Kategori', categoryOptions(type, categoryId))}
-      ${field('Kantong', pocketOptions(pocketId))}
+      ${field('Wallet', pocketOptions(pocketId))}
       <div class="field-row">
         ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue(dateValueRaw)}">`)}
         ${field('Catatan', `<input class="input" name="note" maxlength="80" placeholder="Opsional" value="${escapeHtml(noteValue)}">`)}
@@ -119,7 +127,7 @@ export function openSimpleTransaction(type, txId = null, preset = {}) {
         let categoryId = data.get('category_id');
         if (categoryId === '__new') throw new Error('Pilih kategori baru yang sudah dibuat.');
         const pocketId = data.get('pocket_id');
-        if (!pocketId) throw new Error('Pilih kantong terlebih dahulu.');
+        if (!pocketId) throw new Error('Pilih wallet terlebih dahulu.');
         const dateRaw = data.get('date');
         if (!dateRaw) throw new Error('Tanggal wajib diisi.');
         const candidate = {
@@ -129,7 +137,8 @@ export function openSimpleTransaction(type, txId = null, preset = {}) {
           created_at: tx?.created_at || nowISO(), updated_at: nowISO()
         };
         projectedBalances(S().pockets, S().transactions, candidate, {
-          allowNegative: !!user().allow_negative, replaceId: tx?.id || null
+          allowNegative: !!user().allow_negative, replaceId: tx?.id || null,
+          allocations: S().goalAllocations
         });
         await db.commit({ puts: { transactions: [candidate] }, recalc: true });
         await done(tx ? 'Transaksi diperbarui.' : 'Transaksi tersimpan.');
@@ -142,11 +151,11 @@ export function openTransferForm(txId = null) {
   const tx = txId ? S().transactions.find((t) => t.id === txId) : null;
   const transfer = tx ? S().pocketTransfers.find((t) => t.transfer_id === tx.id) : null;
   const html = `
-    ${sheetHead('Transfer antar-kantong', 'Saldo berpindah, total kas tidak berubah.')}
+    ${sheetHead('Transfer antar-wallet', 'Saldo berpindah, total kas tidak berubah.')}
     <form>
       ${field('Nominal (Rp)', moneyInput(tx ? tx.amount : ''))}
-      ${field('Dari kantong', pocketOptions(tx?.pocket_id, false))}
-      ${field('Ke kantong', `<select class="select" name="to_pocket_id" id="to_pocket_id">
+      ${field('Dari wallet', pocketOptions(tx?.pocket_id, false))}
+      ${field('Ke wallet', `<select class="select" name="to_pocket_id" id="to_pocket_id">
         ${S().pockets.map((p) => `<option value="${p.id}" ${p.id === tx?.to_pocket_id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
       </select>`)}
       <div class="field-row">
@@ -166,8 +175,8 @@ export function openTransferForm(txId = null) {
         const from = data.get('pocket_id');
         const to = data.get('to_pocket_id');
         if (amount <= 0n) throw new Error('Nominal harus lebih dari 0.');
-        if (!from || !to) throw new Error('Pilih kedua kantong.');
-        if (from === to) throw new Error('Kantong sumber dan tujuan harus berbeda.');
+        if (!from || !to) throw new Error('Pilih kedua wallet.');
+        if (from === to) throw new Error('Wallet sumber dan tujuan harus berbeda.');
         const dateRaw = data.get('date');
         if (!dateRaw) throw new Error('Tanggal wajib diisi.');
         const candidate = {
@@ -177,7 +186,8 @@ export function openTransferForm(txId = null) {
           created_at: tx?.created_at || nowISO(), updated_at: nowISO()
         };
         projectedBalances(S().pockets, S().transactions, candidate, {
-          allowNegative: !!user().allow_negative, replaceId: tx?.id || null
+          allowNegative: !!user().allow_negative, replaceId: tx?.id || null,
+          allocations: S().goalAllocations
         });
         const transferRow = {
           id: transfer?.id || newId(), user_id: user().id, transfer_id: candidate.id,
@@ -198,11 +208,11 @@ export function openDebtForm(debtId = null) {
   const debt = debtId ? S().debts.find((d) => d.id === debtId) : null;
   const linked = debt ? S().transactions.find((t) => t.ref_id === debt.id && t.type === 'debt_disburse') : null;
   const html = `
-    ${sheetHead(debt ? 'Ubah utang' : 'Catat utang baru', 'Uang pinjaman masuk ke kantong yang dipilih.')}
+    ${sheetHead(debt ? 'Ubah utang' : 'Catat utang baru', 'Uang pinjaman masuk ke wallet yang dipilih.')}
     <form>
       ${field('Nama pemberi pinjaman', `<input class="input" name="lender_name" maxlength="60" required value="${escapeHtml(debt?.lender_name || '')}" placeholder="Contoh: Andi">`)}
       ${field('Jumlah pinjaman (Rp)', moneyInput(debt ? debt.principal : ''))}
-      ${field('Kantong penerima', pocketOptions(linked?.pocket_id || S().pockets[0]?.id))}
+      ${field('Wallet penerima', pocketOptions(linked?.pocket_id || S().pockets[0]?.id))}
       <div class="field-row">
         ${field('Tanggal pinjam', `<input class="input" type="date" name="date" value="${dateValue(debt?.date || linked?.date)}">`)}
         ${field('Jatuh tempo', `<input class="input" type="date" name="due_date" value="${debt?.due_date ? dateValue(debt.due_date) : ''}">`)}
@@ -223,7 +233,7 @@ export function openDebtForm(debtId = null) {
         const dateRaw = data.get('date');
         if (!lender) throw new Error('Nama pemberi pinjaman wajib diisi.');
         if (amount <= 0n) throw new Error('Jumlah pinjaman harus lebih dari 0.');
-        if (!pocketId) throw new Error('Pilih kantong penerima.');
+        if (!pocketId) throw new Error('Pilih wallet penerima.');
         if (!dateRaw) throw new Error('Tanggal pinjam wajib diisi.');
         const paid = debt ? debtRemaining(debt, S().debtPayments.filter((p) => p.debt_id === debt.id)) : 0n;
         if (amount < paid) throw new Error('Jumlah tidak boleh lebih kecil dari cicilan yang sudah dibayar.');
@@ -240,7 +250,8 @@ export function openDebtForm(debtId = null) {
           created_at: linked?.created_at || nowISO(), updated_at: nowISO()
         };
         projectedBalances(S().pockets, S().transactions, tx, {
-          allowNegative: !!user().allow_negative, replaceId: linked?.id || null
+          allowNegative: !!user().allow_negative, replaceId: linked?.id || null,
+          allocations: S().goalAllocations
         });
         await db.commit({ puts: { debts: [row], transactions: [tx] }, recalc: true });
         await done(debt ? 'Utang diperbarui.' : 'Utang tercatat.');
@@ -259,7 +270,7 @@ export function openDebtPaymentForm(debtId, paymentId = null) {
     ${sheetHead('Bayar utang', `Sisa utang: ${formatIDR(remaining)}`)}
     <form>
       ${field('Nominal bayar (Rp)', moneyInput(payment ? payment.amount : ''))}
-      ${field('Kantong sumber', pocketOptions(linked?.pocket_id || S().pockets[0]?.id))}
+      ${field('Wallet sumber', pocketOptions(linked?.pocket_id || S().pockets[0]?.id))}
       <div class="field-row">
         ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue(payment?.date)}">`)}
         ${field('Catatan', `<input class="input" name="note" maxlength="80" value="${escapeHtml(payment?.note || '')}" placeholder="Opsional">`)}
@@ -278,7 +289,7 @@ export function openDebtPaymentForm(debtId, paymentId = null) {
         const dateRaw = data.get('date');
         if (amount <= 0n) throw new Error('Nominal harus lebih dari 0.');
         if (amount > remaining) throw new Error(`Nominal melebihi sisa utang (${formatIDR(remaining)}).`);
-        if (!pocketId) throw new Error('Pilih kantong sumber.');
+        if (!pocketId) throw new Error('Pilih wallet sumber.');
         if (!dateRaw) throw new Error('Tanggal wajib diisi.');
         const row = {
           id: payment?.id || newId(), user_id: user().id, debt_id: debt.id, amount,
@@ -292,7 +303,8 @@ export function openDebtPaymentForm(debtId, paymentId = null) {
           created_at: linked?.created_at || nowISO(), updated_at: nowISO()
         };
         projectedBalances(S().pockets, S().transactions, tx, {
-          allowNegative: !!user().allow_negative, replaceId: linked?.id || null
+          allowNegative: !!user().allow_negative, replaceId: linked?.id || null,
+          allocations: S().goalAllocations
         });
         await db.commit({ puts: { debt_payments: [row], transactions: [tx] }, recalc: true });
         await done('Pembayaran tercatat.');
@@ -305,11 +317,11 @@ export function openReceivableForm(receivableId = null) {
   const item = receivableId ? S().receivables.find((r) => r.id === receivableId) : null;
   const linked = item ? S().transactions.find((t) => t.ref_id === item.id && t.type === 'receivable_disburse') : null;
   const html = `
-    ${sheetHead(item ? 'Ubah piutang' : 'Catat piutang baru', 'Uang yang kamu pinjamkan keluar dari kantong.')}
+    ${sheetHead(item ? 'Ubah piutang' : 'Catat piutang baru', 'Uang yang kamu pinjamkan keluar dari wallet.')}
     <form>
       ${field('Nama peminjam', `<input class="input" name="borrower_name" maxlength="60" required value="${escapeHtml(item?.borrower_name || '')}" placeholder="Contoh: Budi">`)}
       ${field('Jumlah piutang (Rp)', moneyInput(item ? item.principal : ''))}
-      ${field('Kantong sumber', pocketOptions(linked?.pocket_id || S().pockets[0]?.id))}
+      ${field('Wallet sumber', pocketOptions(linked?.pocket_id || S().pockets[0]?.id))}
       <div class="field-row">
         ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue(item?.date || linked?.date)}">`)}
         ${field('Jatuh tempo', `<input class="input" type="date" name="due_date" value="${item?.due_date ? dateValue(item.due_date) : ''}">`)}
@@ -330,7 +342,7 @@ export function openReceivableForm(receivableId = null) {
         const dateRaw = data.get('date');
         if (!name) throw new Error('Nama peminjam wajib diisi.');
         if (amount <= 0n) throw new Error('Jumlah harus lebih dari 0.');
-        if (!pocketId) throw new Error('Pilih kantong sumber.');
+        if (!pocketId) throw new Error('Pilih wallet sumber.');
         if (!dateRaw) throw new Error('Tanggal wajib diisi.');
         const paid = item ? receivableRemaining(item, S().receivablePayments.filter((p) => p.receivable_id === item.id)) : 0n;
         if (amount < paid) throw new Error('Jumlah tidak boleh lebih kecil dari pembayaran yang sudah diterima.');
@@ -347,7 +359,8 @@ export function openReceivableForm(receivableId = null) {
           created_at: linked?.created_at || nowISO(), updated_at: nowISO()
         };
         projectedBalances(S().pockets, S().transactions, tx, {
-          allowNegative: !!user().allow_negative, replaceId: linked?.id || null
+          allowNegative: !!user().allow_negative, replaceId: linked?.id || null,
+          allocations: S().goalAllocations
         });
         await db.commit({ puts: { receivables: [row], transactions: [tx] }, recalc: true });
         await done(item ? 'Piutang diperbarui.' : 'Piutang tercatat.');
@@ -366,7 +379,7 @@ export function openReceivablePaymentForm(receivableId, paymentId = null) {
     ${sheetHead('Terima pembayaran', `Sisa piutang: ${formatIDR(remaining)}`)}
     <form>
       ${field('Nominal diterima (Rp)', moneyInput(payment ? payment.amount : ''))}
-      ${field('Kantong tujuan', pocketOptions(linked?.pocket_id || S().pockets[0]?.id))}
+      ${field('Wallet tujuan', pocketOptions(linked?.pocket_id || S().pockets[0]?.id))}
       <div class="field-row">
         ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue(payment?.date)}">`)}
         ${field('Catatan', `<input class="input" name="note" maxlength="80" value="${escapeHtml(payment?.note || '')}" placeholder="Opsional">`)}
@@ -385,7 +398,7 @@ export function openReceivablePaymentForm(receivableId, paymentId = null) {
         const dateRaw = data.get('date');
         if (amount <= 0n) throw new Error('Nominal harus lebih dari 0.');
         if (amount > remaining) throw new Error(`Nominal melebihi sisa piutang (${formatIDR(remaining)}).`);
-        if (!pocketId) throw new Error('Pilih kantong tujuan.');
+        if (!pocketId) throw new Error('Pilih wallet tujuan.');
         if (!dateRaw) throw new Error('Tanggal wajib diisi.');
         const row = {
           id: payment?.id || newId(), user_id: user().id, receivable_id: item.id, amount,
@@ -399,7 +412,8 @@ export function openReceivablePaymentForm(receivableId, paymentId = null) {
           created_at: linked?.created_at || nowISO(), updated_at: nowISO()
         };
         projectedBalances(S().pockets, S().transactions, tx, {
-          allowNegative: !!user().allow_negative, replaceId: linked?.id || null
+          allowNegative: !!user().allow_negative, replaceId: linked?.id || null,
+          allocations: S().goalAllocations
         });
         await db.commit({ puts: { receivable_payments: [row], transactions: [tx] }, recalc: true });
         await done('Pembayaran diterima.');
@@ -411,17 +425,16 @@ export function openReceivablePaymentForm(receivableId, paymentId = null) {
 export function openPocketForm(pocketId = null) {
   const pocket = pocketId ? S().pockets.find((p) => p.id === pocketId) : null;
   const html = `
-    ${sheetHead(pocket ? 'Ubah kantong' : 'Buat kantong baru', 'Kantong membantu memisahkan uang sesuai tujuan.')}
+    ${sheetHead(pocket ? 'Ubah wallet' : 'Buat wallet baru', 'Wallet menyimpan uang yang benar-benar kamu miliki.')}
     <form>
-      ${field('Nama kantong', `<input class="input" name="name" maxlength="40" required value="${escapeHtml(pocket?.name || '')}" placeholder="Contoh: Dana Darurat">`)}
-      ${field('Target saldo (Rp, opsional)', moneyInput(pocket && pocket.target_amount ? pocket.target_amount : ''))}
+      ${field('Nama wallet', `<input class="input" name="name" maxlength="40" required value="${escapeHtml(pocket?.name || '')}" placeholder="Contoh: Rekening BCA">`)}
       <div class="field"><label>Warna</label>
         <div class="type-picker">${POCKET_COLORS.map((c) => `
           <button type="button" class="type-option color-option ${c === (pocket?.color || POCKET_COLORS[0]) ? 'active' : ''}" data-color="${c}" style="height:44px">
             <span style="width:22px;height:22px;border-radius:8px;background:${c};display:block"></span>
           </button>`).join('')}</div>
       </div>
-      ${field('Ikon', `<select class="select" name="icon">${POCKET_ICONS.map((ic) => `<option value="${ic}" ${ic === (pocket?.icon || 'wallet') ? 'selected' : ''}>${ic.replace(/-/g, ' ')}</option>`).join('')}</select>`)}
+      ${field('Ikon', `<select class="select" name="icon">${WALLET_ICONS.map((ic) => `<option value="${ic}" ${ic === (pocket?.icon || 'wallet') ? 'selected' : ''}>${ic.replace(/-/g, ' ')}</option>`).join('')}</select>`)}
       <div class="form-error" data-error></div>
       <div class="form-actions">
         <button type="button" class="btn btn-ghost" data-action="close-sheet">Batal</button>
@@ -439,16 +452,143 @@ export function openPocketForm(pocketId = null) {
       });
       bindForm(content, async (data) => {
         const name = (data.get('name') || '').trim();
-        if (!name) throw new Error('Nama kantong wajib diisi.');
+        if (!name) throw new Error('Nama wallet wajib diisi.');
         const existingWithName = S().pockets.find((p) => p.name.toLowerCase() === name.toLowerCase() && p.id !== pocket?.id);
-        if (existingWithName) throw new Error('Nama kantong sudah digunakan.');
+        if (existingWithName) throw new Error('Nama wallet sudah digunakan.');
         const row = {
           id: pocket?.id || newId(), user_id: user().id, name, color, icon: data.get('icon') || 'wallet',
-          target_amount: parseRupiah(data.get('amount')), balance: pocket?.balance || 0n,
+          target_amount: 0n, balance: pocket?.balance || 0n,
           created_at: pocket?.created_at || nowISO(), updated_at: nowISO()
         };
         await db.commit({ puts: { pockets: [row] }, recalc: false });
-        await done(pocket ? 'Kantong diperbarui.' : 'Kantong dibuat.');
+        await done(pocket ? 'Wallet diperbarui.' : 'Wallet dibuat.');
+      });
+    }
+  });
+}
+
+export function openGoalForm(goalId = null) {
+  const goal = goalId ? S().goals.find((g) => g.id === goalId) : null;
+  const html = `
+    ${sheetHead(goal ? 'Ubah kantong' : 'Buat kantong baru', 'Kantong adalah rencana dana masa depan, bukan saldo kas terpisah.')}
+    <form>
+      ${field('Nama kantong', `<input class="input" name="name" maxlength="40" required value="${escapeHtml(goal?.name || '')}" placeholder="Contoh: Dana Darurat">`)}
+      ${field('Target dana (Rp)', moneyInput(goal?.target_amount || ''))}
+      ${field('Target tanggal (opsional)', `<input class="input" type="date" name="target_date" value="${goal?.target_date ? dateValue(goal.target_date) : ''}">`)}
+      ${field('Catatan', `<input class="input" name="note" maxlength="80" value="${escapeHtml(goal?.note || '')}" placeholder="Opsional">`)}
+      <div class="field"><label>Warna</label>
+        <div class="type-picker">${GOAL_COLORS.map((c) => `
+          <button type="button" class="type-option color-option ${c === (goal?.color || GOAL_COLORS[0]) ? 'active' : ''}" data-color="${c}" style="height:44px">
+            <span style="width:22px;height:22px;border-radius:8px;background:${c};display:block"></span>
+          </button>`).join('')}</div>
+      </div>
+      ${field('Ikon', `<select class="select" name="icon">${GOAL_ICONS.map((ic) => `<option value="${ic}" ${ic === (goal?.icon || 'piggy-bank') ? 'selected' : ''}>${ic.replace(/-/g, ' ')}</option>`).join('')}</select>`)}
+      <div class="form-error" data-error></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-sheet">Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>`;
+  openSheet(html, {
+    onMount(content) {
+      let color = goal?.color || GOAL_COLORS[0];
+      content.querySelectorAll('.color-option').forEach((btn) => {
+        btn.onclick = () => {
+          color = btn.dataset.color;
+          content.querySelectorAll('.color-option').forEach((b) => b.classList.toggle('active', b === btn));
+        };
+      });
+      bindForm(content, async (data) => {
+        const name = (data.get('name') || '').trim();
+        const target = parseRupiah(data.get('amount'));
+        if (!name) throw new Error('Nama kantong wajib diisi.');
+        if (target <= 0n) throw new Error('Target dana harus lebih dari 0.');
+        const existingWithName = S().goals.find((g) => g.name.toLowerCase() === name.toLowerCase() && g.id !== goal?.id);
+        if (existingWithName) throw new Error('Nama kantong sudah digunakan.');
+        const targetRaw = data.get('target_date');
+        const row = {
+          id: goal?.id || newId(), user_id: user().id, name, color,
+          icon: data.get('icon') || 'piggy-bank', target_amount: target,
+          target_date: targetRaw ? isoFromDate(targetRaw) : null,
+          note: (data.get('note') || '').trim(),
+          created_at: goal?.created_at || nowISO(), updated_at: nowISO()
+        };
+        await db.commit({ puts: { savings_goals: [row] }, recalc: false });
+        await done(goal ? 'Kantong diperbarui.' : 'Kantong dibuat.');
+      });
+    }
+  });
+}
+
+export function openGoalAllocationForm(goalId, direction = 'deposit', allocationId = null) {
+  const goal = S().goals.find((g) => g.id === goalId);
+  if (!goal) return;
+  const allocation = allocationId ? S().goalAllocations.find((a) => a.id === allocationId) : null;
+  const others = S().goalAllocations.filter((a) => a.id !== allocationId);
+  const ledger = computePocketBalances(S().pockets, S().transactions);
+  const available = availableBalances(ledger, others);
+  const allocated = allocatedByWallet(others);
+  const goals = goalBalances(S().goals, others);
+  const goalBalance = goals.get(goal.id) || 0n;
+  const isWithdraw = direction === 'withdraw';
+  const options = S().pockets.map((wallet) => {
+    const amount = isWithdraw ? (allocated.get(wallet.id) || 0n) : (available.get(wallet.id) || 0n);
+    return { wallet, amount };
+  }).filter(({ wallet, amount }) => amount > 0n || wallet.id === allocation?.wallet_id);
+  if (!options.length) {
+    toast(isWithdraw ? 'Belum ada dana kantong yang bisa ditarik.' : 'Belum ada dana tersedia di wallet.', 'error');
+    return;
+  }
+  const selectedWallet = allocation?.wallet_id || options[0]?.wallet.id || '';
+  const html = `
+    ${sheetHead(isWithdraw ? 'Tarik dari kantong' : 'Isi kantong', `${escapeHtml(goal.name)} · ${isWithdraw ? 'dana kembali ke wallet' : 'dana tetap di wallet'}`)}
+    <form>
+      ${field('Nominal (Rp)', moneyInput(allocation ? allocation.amount : ''))}
+      ${field(isWithdraw ? 'Kembalikan ke wallet' : 'Sumber wallet', `<select class="select" name="wallet_id" id="wallet_id">
+        ${options.length ? options.map(({ wallet, amount }) => `<option value="${wallet.id}" ${wallet.id === selectedWallet ? 'selected' : ''}>${escapeHtml(wallet.name)} · ${isWithdraw ? 'terisi' : 'tersedia'} ${formatIDR(amount)}</option>`).join('') : '<option value="">Tidak ada wallet yang memenuhi</option>'}
+      </select>`)}
+      <div class="field-row">
+        ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue(allocation?.date)}">`)}
+        ${field('Catatan', `<input class="input" name="note" maxlength="80" value="${escapeHtml(allocation?.note || '')}" placeholder="Opsional">`)}
+      </div>
+      <div class="row-sub">${isWithdraw ? `Saldo kantong saat ini ${formatIDR(goalBalance)}.` : `Dana tersedia dihitung setelah alokasi kantong lain.`}</div>
+      <div class="form-error" data-error></div>
+      <div class="form-actions">
+        ${allocation ? `<button type="button" class="btn btn-danger" data-action="delete-allocation">Hapus</button>` : '<button type="button" class="btn btn-ghost" data-action="close-sheet">Batal</button>'}
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>`;
+  openSheet(html, {
+    onMount(content) {
+      content.querySelector('[data-action="delete-allocation"]')?.addEventListener('click', async () => {
+        const ok = await confirmDialog('Hapus catatan isi/tarik kantong ini?', { danger: true, confirmLabel: 'Hapus' });
+        if (!ok) return;
+        await db.commit({ deletes: { goal_allocations: [allocation.id] }, recalc: false });
+        await done('Catatan kantong dihapus.');
+      });
+      bindForm(content, async (data) => {
+        const amount = parseRupiah(data.get('amount'));
+        const walletId = data.get('wallet_id');
+        const dateRaw = data.get('date');
+        if (amount <= 0n) throw new Error('Nominal harus lebih dari 0.');
+        if (!walletId) throw new Error('Pilih wallet.');
+        if (!dateRaw) throw new Error('Tanggal wajib diisi.');
+        if (isWithdraw) {
+          if (amount > goalBalance) throw new Error(`Nominal melebihi saldo kantong (${formatIDR(goalBalance)}).`);
+          const fromWallet = allocated.get(walletId) || 0n;
+          if (amount > fromWallet) throw new Error(`Nominal melebihi dana kantong di wallet ini (${formatIDR(fromWallet)}).`);
+        } else {
+          const left = available.get(walletId) || 0n;
+          if (amount > left) throw new Error(`Dana tersedia di wallet ini hanya ${formatIDR(left)}.`);
+        }
+        const row = {
+          id: allocation?.id || newId(), user_id: user().id, goal_id: goal.id,
+          wallet_id: walletId, amount, direction: isWithdraw ? 'withdraw' : 'deposit',
+          date: isoFromDate(dateRaw), note: (data.get('note') || '').trim(),
+          created_at: allocation?.created_at || nowISO(), updated_at: nowISO()
+        };
+        await db.commit({ puts: { goal_allocations: [row] }, recalc: false });
+        await done(isWithdraw ? 'Dana ditarik dari kantong.' : 'Kantong diisi.');
       });
     }
   });
@@ -498,8 +638,8 @@ export function openTransactionDetail(txId) {
       <div class="row-sub mt-8">${escapeHtml(tx.note || 'Tanpa catatan')}</div>
     </div>
     <div class="card">
-      <div class="list-row"><div class="row-main"><div class="row-sub">Kantong ${tx.to_pocket_id ? 'sumber' : ''}</div><div class="row-title">${escapeHtml(from?.name || '—')}</div></div></div>
-      ${to ? `<div class="list-row"><div class="row-main"><div class="row-sub">Kantong tujuan</div><div class="row-title">${escapeHtml(to.name)}</div></div></div>` : ''}
+      <div class="list-row"><div class="row-main"><div class="row-sub">Wallet ${tx.to_pocket_id ? 'sumber' : ''}</div><div class="row-title">${escapeHtml(from?.name || '—')}</div></div></div>
+      ${to ? `<div class="list-row"><div class="row-main"><div class="row-sub">Wallet tujuan</div><div class="row-title">${escapeHtml(to.name)}</div></div></div>` : ''}
       <div class="list-row"><div class="row-main"><div class="row-sub">Jenis</div><div class="row-title">${escapeHtml(meta.label)}</div></div></div>
       <div class="list-row"><div class="row-main"><div class="row-sub">Dicatat</div><div class="row-title">${formatDate(tx.created_at, user().date_format)}</div></div></div>
     </div>
@@ -558,14 +698,23 @@ async function deleteTransactionCascade(tx) {
 export function openPocketDetail(pocketId) {
   const pocket = S().pockets.find((p) => p.id === pocketId);
   if (!pocket) return;
-  const txs = S().transactions.filter((t) => t.pocket_id === pocket.id || t.to_pocket_id === pocket.id).slice(0, 12);
-  const target = BigInt(pocket.target_amount || 0);
-  const pct = target > 0n ? Math.min(100, Math.round((Number(pocket.balance || 0n) / Number(target)) * 100)) : 0;
+  const ledger = computePocketBalances(S().pockets, S().transactions);
+  const balance = ledger.get(pocket.id) || 0n;
+  const allocated = allocatedByWallet(S().goalAllocations).get(pocket.id) || 0n;
+  const available = balance - allocated;
+  const txs = S().transactions
+    .filter((t) => t.pocket_id === pocket.id || t.to_pocket_id === pocket.id)
+    .sort((a, b) => new Date(b.date) - new Date(a.date))
+    .slice(0, 12);
   const html = `
-    ${sheetHead(pocket.name, 'Ringkasan kantong')}
+    ${sheetHead(pocket.name, 'Detail wallet')}
     <div class="card card-pad center" style="margin-bottom:16px">
-      <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(pocket.balance || 0n)}</div>
-      ${target > 0n ? `<div class="progress"><span style="width:${pct}%"></span></div><div class="progress-label"><span>Target</span><span class="tabular">${formatIDR(target)} · ${pct}%</span></div>` : ''}
+      <div class="row-sub">Saldo wallet</div>
+      <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(balance)}</div>
+    </div>
+    <div class="card">
+      <div class="list-row"><div class="row-main"><div class="row-sub">Dana tersedia</div><div class="row-title tabular">${formatIDR(available)}</div></div></div>
+      <div class="list-row"><div class="row-main"><div class="row-sub">Dialokasikan ke kantong</div><div class="row-title tabular">${formatIDR(allocated)}</div></div></div>
     </div>
     <div class="form-actions" style="grid-template-columns:repeat(3,1fr)">
       <button class="btn btn-ghost" data-action="edit-pocket" data-id="${pocket.id}">${icon('pencil')} Ubah</button>
@@ -573,7 +722,7 @@ export function openPocketDetail(pocketId) {
       <button class="btn btn-danger" data-action="delete-pocket" data-id="${pocket.id}">${icon('trash-2')} Hapus</button>
     </div>
     ${sectionTitleHtml('Transaksi terbaru')}
-    <div class="card">${txs.length ? txs.map((t) => transactionRow(t)).join('') : '<div class="empty"><p>Belum ada transaksi pada kantong ini.</p></div>'}</div>`;
+    <div class="card">${txs.length ? txs.map((t) => transactionRow(t)).join('') : '<div class="empty"><p>Belum ada transaksi pada wallet ini.</p></div>'}</div>`;
   openSheet(html, {
     onMount(content) {
       content.querySelectorAll('[data-action="edit-pocket"]').forEach((b) => b.onclick = () => openPocketForm(pocket.id));
@@ -581,15 +730,90 @@ export function openPocketDetail(pocketId) {
       content.querySelector('[data-action="delete-pocket"]').onclick = async () => {
         const used = S().transactions.some((t) => t.pocket_id === pocket.id || t.to_pocket_id === pocket.id);
         if (used) {
-          toast('Kantong tidak bisa dihapus karena masih memiliki transaksi.', 'error');
+          toast('Wallet tidak bisa dihapus karena masih memiliki transaksi.', 'error');
           return;
         }
-        const ok = await confirmDialog(`Hapus kantong "${pocket.name}"?`, { danger: true, confirmLabel: 'Hapus' });
+        const allocations = S().goalAllocations.filter((a) => a.wallet_id === pocket.id);
+        if (allocations.length) {
+          toast('Tarik dulu dana kantong dari wallet ini sebelum menghapus.', 'error');
+          return;
+        }
+        const ok = await confirmDialog(`Hapus wallet "${pocket.name}"?`, { danger: true, confirmLabel: 'Hapus' });
         if (!ok) return;
         await db.commit({ deletes: { pockets: [pocket.id] }, recalc: true });
-        await done('Kantong dihapus.');
+        await done('Wallet dihapus.');
       };
       content.querySelectorAll('[data-tx-id]').forEach((row) => row.onclick = () => openTransactionDetail(row.dataset.txId));
+    }
+  });
+}
+
+export function openGoalDetail(goalId) {
+  const goal = S().goals.find((g) => g.id === goalId);
+  if (!goal) return;
+  const balance = goalBalances(S().goals, S().goalAllocations).get(goal.id) || 0n;
+  const target = BigInt(goal.target_amount || 0);
+  const pct = goalPct(balance, target);
+  const monthly = goalMonthlySuggestion(goal, balance);
+  const allocations = S().goalAllocations
+    .filter((a) => a.goal_id === goal.id)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+  const walletName = (id) => S().pockets.find((p) => p.id === id)?.name || 'Wallet';
+  const html = `
+    ${sheetHead(goal.name, goal.note || 'Detail kantong')}
+    <div class="card card-pad center" style="margin-bottom:16px">
+      <div class="row-sub">Terkumpul</div>
+      <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(balance)}</div>
+      <div class="progress"><span style="width:${pct}%;background:${escapeHtml(goal.color)}"></span></div>
+      <div class="progress-label"><span>${pct}%</span><span class="tabular">${formatIDR(target)}</span></div>
+    </div>
+    <div class="card">
+      <div class="list-row"><div class="row-main"><div class="row-sub">Sisa target</div><div class="row-title tabular">${formatIDR(target > balance ? target - balance : 0n)}</div></div></div>
+      <div class="list-row"><div class="row-main"><div class="row-sub">Target tanggal</div><div class="row-title">${goal.target_date ? formatDate(goal.target_date, user().date_format) : 'Tanpa tenggat'}</div></div></div>
+      ${monthly > 0n ? `<div class="list-row"><div class="row-main"><div class="row-sub">Saran setoran per bulan</div><div class="row-title tabular">${formatIDR(monthly)}</div></div></div>` : ''}
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" data-action="allocate-goal" data-id="${goal.id}">${icon('plus')} Isi kantong</button>
+      <button class="btn btn-outline" data-action="withdraw-goal" data-id="${goal.id}">${icon('arrow-up-right')} Tarik dana</button>
+      <button class="btn btn-ghost" data-action="edit-goal" data-id="${goal.id}">${icon('pencil')} Ubah</button>
+      <button class="btn btn-danger" data-action="delete-goal" data-id="${goal.id}">${icon('trash-2')} Hapus</button>
+    </div>
+    ${sectionTitleHtml('Riwayat kantong')}
+    <div class="card">${allocations.length ? allocations.map((a) => `
+      <div class="list-row">
+        ${iconBox(a.direction === 'withdraw' ? 'arrow-up-right' : 'arrow-down-left', a.direction === 'withdraw' ? 'warning' : 'success')}
+        <div class="row-main">
+          <div class="row-title">${a.direction === 'withdraw' ? 'Tarik' : 'Isi'} · ${formatIDR(a.amount)}</div>
+          <div class="row-sub">${escapeHtml(walletName(a.wallet_id))} · ${formatDate(a.date, user().date_format)}${a.note ? ` · ${escapeHtml(a.note)}` : ''}</div>
+        </div>
+        <button class="icon-btn plain" data-edit-allocation="${a.id}" aria-label="Ubah catatan kantong">${icon('pencil')}</button>
+      </div>`).join('') : '<div class="empty"><p>Belum ada dana yang diisi ke kantong ini.</p></div>'}</div>`;
+  openSheet(html, {
+    onMount(content) {
+      content.querySelector('[data-action="allocate-goal"]').onclick = () => openGoalAllocationForm(goal.id, 'deposit');
+      content.querySelector('[data-action="withdraw-goal"]').onclick = () => openGoalAllocationForm(goal.id, 'withdraw');
+      content.querySelector('[data-action="edit-goal"]').onclick = () => openGoalForm(goal.id);
+      content.querySelector('[data-action="delete-goal"]').onclick = async () => {
+        const linked = S().goalAllocations.filter((a) => a.goal_id === goal.id);
+        const message = linked.length
+          ? `Hapus kantong "${goal.name}"? Dana yang sudah diisi akan kembali menjadi dana tersedia di wallet.`
+          : `Hapus kantong "${goal.name}"?`;
+        const ok = await confirmDialog(message, { danger: true, confirmLabel: 'Hapus' });
+        if (!ok) return;
+        await db.commit({
+          deletes: { savings_goals: [goal.id], goal_allocations: linked.map((a) => a.id) },
+          recalc: false
+        });
+        await done('Kantong dihapus.');
+      };
+      content.querySelectorAll('[data-edit-allocation]').forEach((b) => {
+        b.onclick = () => {
+          const allocation = S().goalAllocations.find((a) => a.id === b.dataset.editAllocation);
+          if (allocation) {
+            openGoalAllocationForm(goal.id, allocation.direction === 'withdraw' ? 'withdraw' : 'deposit', allocation.id);
+          }
+        };
+      });
     }
   });
 }

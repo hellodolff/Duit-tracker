@@ -6,6 +6,11 @@ const BASE = process.env.APP_URL || 'http://localhost:4173';
 const errors = [];
 const browser = await chromium.launch({ channel: 'msedge', headless: true });
 const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3 });
+await context.addInitScript(() => {
+  try {
+    localStorage.setItem('ruang-uang-auth-enabled', '0');
+  } catch {}
+});
 const page = await context.newPage();
 
 page.on('console', (msg) => {

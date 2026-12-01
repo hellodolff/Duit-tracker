@@ -33,6 +33,35 @@ create table if not exists public.pockets (
   unique (user_id, name)
 );
 
+-- Kantong menyimpan rencana dana masa depan. Dananya tetap berada di wallet (pockets)
+-- sampai benar-benar dipakai, sehingga total kas tidak berubah saat kantong diisi.
+create table if not exists public.savings_goals (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  color text not null default '#16A36A',
+  icon text not null default 'piggy-bank',
+  target_amount bigint not null check (target_amount > 0),
+  target_date timestamptz,
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, name)
+);
+
+create table if not exists public.goal_allocations (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  goal_id uuid not null references public.savings_goals(id) on delete cascade,
+  wallet_id uuid not null references public.pockets(id) on delete restrict,
+  amount bigint not null check (amount > 0),
+  direction text not null check (direction in ('deposit','withdraw')),
+  date timestamptz not null default now(),
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists public.categories (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -149,6 +178,9 @@ create table if not exists public.pocket_transfers (
 );
 
 create index if not exists idx_pockets_user on public.pockets(user_id);
+create index if not exists idx_savings_goals_user on public.savings_goals(user_id);
+create index if not exists idx_goal_allocations_goal on public.goal_allocations(goal_id, date desc);
+create index if not exists idx_goal_allocations_wallet on public.goal_allocations(wallet_id);
 create index if not exists idx_categories_user on public.categories(user_id);
 create index if not exists idx_transactions_user_date on public.transactions(user_id, date desc);
 create index if not exists idx_transactions_user_type on public.transactions(user_id, type);
@@ -162,12 +194,38 @@ create index if not exists idx_investments_user on public.investments(user_id);
 create index if not exists idx_investment_tx_investment on public.investment_transactions(investment_id, date desc);
 create index if not exists idx_pocket_transfers_transfer on public.pocket_transfers(transfer_id);
 
+-- Migrasi target tabungan versi lama (pockets.target_amount) menjadi kantong.
+-- Target dinolkan setelah dimigrasikan agar aman dijalankan ulang.
+do $$
+declare p record;
+declare g uuid;
+begin
+  for p in select * from public.pockets where coalesce(target_amount, 0) > 0 loop
+    insert into public.savings_goals (user_id, name, color, icon, target_amount, note, created_at)
+    values (
+      p.user_id, p.name, coalesce(p.color, '#16A36A'),
+      case when p.icon is null or p.icon = 'wallet' then 'piggy-bank' else p.icon end,
+      p.target_amount, 'Dimigrasikan dari kantong lama', coalesce(p.created_at, now())
+    )
+    on conflict (user_id, name) do update set updated_at = now()
+    returning id into g;
+
+    if coalesce(p.balance, 0) > 0 then
+      insert into public.goal_allocations (user_id, goal_id, wallet_id, amount, direction, date, note)
+      values (p.user_id, g, p.id, p.balance, 'deposit', coalesce(p.created_at, now()), 'Saldo awal dimigrasikan');
+    end if;
+
+    update public.pockets set target_amount = 0, updated_at = now() where id = p.id;
+  end loop;
+end $$;
+
 do $$
 declare t text;
 begin
   foreach t in array array[
     'profiles','pockets','categories','transactions','debts','receivables',
-    'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers'
+    'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers',
+    'savings_goals','goal_allocations'
   ] loop
     execute format('drop trigger if exists trg_updated_at on public.%I', t);
     execute format(

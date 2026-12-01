@@ -6,7 +6,7 @@ import { TX_TYPES } from '../constants.js';
 import {
   formatIDR, formatDate, escapeHtml, icon, toast, confirmDialog, downloadCSV, openSheet, refreshIcons
 } from '../utils.js';
-import { debtRemaining, receivableRemaining } from '../finance.js';
+import { debtRemaining, receivableRemaining, goalBalances } from '../finance.js';
 
 const S = () => appCtx.state;
 const user = () => S().user;
@@ -33,7 +33,7 @@ export function renderProfile() {
     ${section('Preferensi')}
     <div class="card" style="padding:0 14px">
       ${switchRow('toggle-theme', 'Mode gelap', 'Tampilan nyaman di malam hari.', u.theme === 'dark' ? 'moon' : 'sun', u.theme === 'dark')}
-      ${switchRow('toggle-negative', 'Izinkan saldo negatif', 'Nonaktifkan pembatasan saldo kantong.', u.allow_negative ? 'circle-alert' : 'shield-check', !!u.allow_negative)}
+      ${switchRow('toggle-negative', 'Izinkan saldo negatif', 'Nonaktifkan pembatasan saldo wallet.', u.allow_negative ? 'circle-alert' : 'shield-check', !!u.allow_negative)}
       <div class="switch-row">${iconBox('calendar')}<div class="row-main"><div class="row-title">Format tanggal</div><div class="row-sub">Tampilan tanggal di aplikasi</div></div>
         <select class="select" data-action="date-format" style="width:150px;min-height:40px">
           <option value="DD/MM/YYYY" ${u.date_format === 'DD/MM/YYYY' ? 'selected' : ''}>DD/MM/YYYY</option>
@@ -45,7 +45,7 @@ export function renderProfile() {
     </div>
     ${section('Data')}
     <div class="card">
-      <div class="list-row clickable" data-action="export-data">${iconBox('download', 'primary')}<div class="row-main"><div class="row-title">Ekspor data ke CSV</div><div class="row-sub">Transaksi, kantong, utang, piutang, investasi</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
+      <div class="list-row clickable" data-action="export-data">${iconBox('download', 'primary')}<div class="row-main"><div class="row-title">Ekspor data ke CSV</div><div class="row-sub">Transaksi, wallet, kantong, utang, piutang, investasi</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
       <div class="list-row clickable" data-action="app-info">${iconBox('info')}<div class="row-main"><div class="row-title">Tentang aplikasi</div><div class="row-sub">Versi ${APP_VERSION} · ${MODE === 'supabase' ? 'Supabase' : 'Mode lokal'}</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
     </div>
     ${AUTH_ENABLED ? `
@@ -144,7 +144,7 @@ function openProfileForm() {
 }
 
 function exportData() {
-  const rows = [['jenis', 'id', 'tanggal', 'keterangan', 'kategori', 'kantong', 'jumlah_rupiah', 'catatan']];
+  const rows = [['jenis', 'id', 'tanggal', 'keterangan', 'kategori', 'wallet', 'jumlah_rupiah', 'catatan']];
   const pocketName = (id) => S().pockets.find((p) => p.id === id)?.name || '';
   const sortByDate = (a, b) => String(a.date || '').localeCompare(String(b.date || ''));
   for (const t of [...S().transactions].sort(sortByDate)) {
@@ -154,7 +154,14 @@ function exportData() {
       t.amount.toString(), t.note || ''
     ]);
   }
-  for (const p of S().pockets) rows.push(['kantong', p.id, '', p.name, '', '', p.balance?.toString() || '0', `target:${p.target_amount || 0}`]);
+  for (const p of S().pockets) rows.push(['wallet', p.id, '', p.name, '', '', p.balance?.toString() || '0', '']);
+  const goals = goalBalances(S().goals, S().goalAllocations);
+  for (const g of S().goals) {
+    rows.push(['kantong', g.id, g.target_date ? formatDate(g.target_date, 'YYYY-MM-DD') : '', g.name, '', '', (goals.get(g.id) || 0n).toString(), `target:${g.target_amount || 0}${g.note ? ` · ${g.note}` : ''}`]);
+  }
+  for (const a of S().goalAllocations) {
+    rows.push(['alokasi_kantong', a.id, formatDate(a.date, 'YYYY-MM-DD'), a.direction === 'withdraw' ? 'Tarik' : 'Isi', a.goal_id, pocketName(a.wallet_id), a.amount.toString(), a.note || '']);
+  }
   for (const d of [...S().debts].sort(sortByDate)) rows.push(['utang', d.id, formatDate(d.date, 'YYYY-MM-DD'), d.lender_name, '', '', d.principal.toString(), `sisa:${debtRemaining(d, S().debtPayments.filter((p) => p.debt_id === d.id))}${d.note ? ` · ${d.note}` : ''}`]);
   for (const r of [...S().receivables].sort(sortByDate)) rows.push(['piutang', r.id, formatDate(r.date, 'YYYY-MM-DD'), r.borrower_name, '', '', r.principal.toString(), `sisa:${receivableRemaining(r, S().receivablePayments.filter((p) => p.receivable_id === r.id))}${r.note ? ` · ${r.note}` : ''}`]);
   for (const i of S().investments) rows.push(['investasi', i.id, '', i.name, i.type, '', i.current_price.toString(), i.note || '']);

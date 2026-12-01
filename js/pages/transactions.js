@@ -100,7 +100,7 @@ export function renderTransactions() {
     <div class="field-row" style="margin-bottom:10px">
       ${categoryOptionsHtml()}
       <select class="select" data-filter="pocket">
-        <option value="">Semua kantong</option>
+        <option value="">Semua wallet</option>
         ${S().pockets.map((p) => `<option value="${p.id}" ${S().txFilters.pocket === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
       </select>
     </div>

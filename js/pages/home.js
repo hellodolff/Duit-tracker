@@ -6,9 +6,10 @@ import {
 } from '../utils.js';
 import {
   computePocketBalances, totalCash, cashFlow, breakdown, chartSeries, balanceSeries,
-  replayInvestments, investmentMetrics, netWorth, debtRemaining, receivableRemaining
+  replayInvestments, investmentMetrics, netWorth, debtRemaining, receivableRemaining,
+  goalBalances, goalPct
 } from '../finance.js';
-import { transactionRow, openPocketDetail, openTransactionDetail } from '../forms.js';
+import { transactionRow, openPocketDetail, openGoalDetail, openTransactionDetail } from '../forms.js';
 
 const S = () => appCtx.state;
 const user = () => S().user;
@@ -45,6 +46,7 @@ export function renderHome() {
   const cash = totalCash(balances);
   const { current, previous } = monthDelta();
   const pockets = [...S().pockets].sort((a, b) => Number(balances.get(b.id) || 0n) - Number(balances.get(a.id) || 0n));
+  const goals = goalBalances(S().goals, S().goalAllocations);
   const recent = [...S().transactions].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
 
   return `
@@ -53,10 +55,10 @@ export function renderHome() {
       <button class="${S().homeTab === 'summary' ? 'active' : ''}" data-action="home-tab" data-tab="summary">Ringkasan</button>
       <button class="${S().homeTab === 'analytics' ? 'active' : ''}" data-action="home-tab" data-tab="analytics">Analitik</button>
     </div>
-    ${S().homeTab === 'summary' ? summaryHtml(cash, current, previous, pockets, balances, recent) : analyticsHtml()}`;
+    ${S().homeTab === 'summary' ? summaryHtml(cash, current, previous, pockets, balances, goals, recent) : analyticsHtml()}`;
 }
 
-function summaryHtml(cash, current, previous, pockets, balances, recent) {
+function summaryHtml(cash, current, previous, pockets, balances, goals, recent) {
   return `
     <div class="hero">
       <div class="hero-label">TOTAL SALDO KAS</div>
@@ -78,7 +80,7 @@ function summaryHtml(cash, current, previous, pockets, balances, recent) {
       <button class="quick-btn" data-action="add-receivable">${icon('handshake')}<span>Piutang</span></button>
       <button class="quick-btn" data-action="transfer">${icon('arrow-left-right')}<span>Transfer</span></button>
     </div>
-    ${sectionHead('Kantong saya', `<button class="section-link" data-action="add-pocket">${icon('plus')} Buat</button>`)}
+    ${sectionHead('Wallet saya', `<a class="section-link" href="#pockets" data-money-tab="wallet">Lihat semua ${icon('chevron-right')}</a>`)}
     ${pockets.length ? `<div class="card">${pockets.map((p) => {
       const balance = balances.get(p.id) || 0n;
       const pct = cash > 0n ? Number(balance * 100n / cash) : 0;
@@ -88,7 +90,23 @@ function summaryHtml(cash, current, previous, pockets, balances, recent) {
         <div class="row-end"><div class="row-amount">${formatIDR(balance)}</div></div>
         <span class="row-chevron">${icon('chevron-right')}</span>
       </div>`;
-    }).join('')}</div>` : emptyState('wallet', 'Belum ada kantong', 'Buat kantong pertama untuk mulai mencatat uang masuk dan keluar.', `<button class="btn btn-primary" data-action="add-pocket">${icon('plus')} Buat kantong</button>`)}
+    }).join('')}</div>` : emptyState('wallet', 'Belum ada wallet', 'Buat wallet pertama untuk mulai mencatat uang masuk dan keluar.', `<button class="btn btn-primary" data-action="add-wallet">${icon('plus')} Buat wallet</button>`)}
+    ${sectionHead('Kantong masa depan', `<a class="section-link" href="#pockets" data-money-tab="goals">Kelola ${icon('chevron-right')}</a>`)}
+    ${S().goals.length ? `<div class="card">${S().goals.map((g) => {
+      const balance = goals.get(g.id) || 0n;
+      const target = BigInt(g.target_amount || 0);
+      const pct = goalPct(balance, target);
+      return `<div class="list-row clickable" data-goal-id="${g.id}" role="button" tabindex="0">
+        <div class="icon-box" style="background:${escapeHtml(g.color)}1A;color:${escapeHtml(g.color)}">${icon(g.icon || 'piggy-bank')}</div>
+        <div class="row-main">
+          <div class="row-title">${escapeHtml(g.name)}</div>
+          <div class="row-sub">${pct}% dari ${formatIDR(target)}</div>
+          <div class="progress" style="margin-top:6px"><span style="width:${pct}%;background:${escapeHtml(g.color)}"></span></div>
+        </div>
+        <div class="row-end"><div class="row-amount">${formatIDR(balance)}</div></div>
+        <span class="row-chevron">${icon('chevron-right')}</span>
+      </div>`;
+    }).join('')}</div>` : `<div class="card card-pad"><div class="row-sub">Belum ada kantong. Buat rencana dana masa depan di menu Uang.</div></div>`}
     ${sectionHead('Transaksi terbaru', `<a class="section-link" href="#transactions">Lihat semua ${icon('chevron-right')}</a>`)}
     ${recent.length ? `<div class="card">${recent.map((t) => transactionRow(t)).join('')}</div>` : emptyState('receipt-text', 'Belum ada transaksi', 'Catatan keuanganmu akan muncul di sini setelah transaksi pertama.', `<button class="btn btn-primary" data-action="add-expense">${icon('plus')} Catat transaksi</button>`)}`;
 }
@@ -163,6 +181,12 @@ export function mountHome() {
   const root = document.getElementById('root');
   root.querySelectorAll('[data-pocket-id]').forEach((el) => {
     el.onclick = () => openPocketDetail(el.dataset.pocketId);
+  });
+  root.querySelectorAll('[data-goal-id]').forEach((el) => {
+    el.onclick = () => openGoalDetail(el.dataset.goalId);
+  });
+  root.querySelectorAll('[data-money-tab]').forEach((el) => {
+    el.onclick = () => { S().moneyTab = el.dataset.moneyTab; };
   });
   root.querySelectorAll('[data-tx-id]').forEach((el) => {
     el.onclick = () => openTransactionDetail(el.dataset.txId);

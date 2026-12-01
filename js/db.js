@@ -1,9 +1,10 @@
 import { DB_STORES } from './constants.js';
 import { computePocketBalances } from './finance.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, MODE } from './config.js';
+import { uuid } from './utils.js';
 
 const DB_NAME = 'ruang-uang';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const request = (req) => new Promise((resolve, reject) => {
   req.onsuccess = () => resolve(req.result);
@@ -31,6 +32,67 @@ function normalizeRow(table, row) {
   return result;
 }
 
+// Versi lama menyimpan target tabungan di kantong/wallet yang sama.
+// Saat naik ke versi 2, target itu dipindahkan menjadi kantong dan saldo wallet
+// yang sudah ada dialokasikan ke kantong tersebut agar progres lama tidak hilang.
+function migrateLegacyTargets(tx) {
+  const pockets = tx.objectStore('pockets');
+  const goals = tx.objectStore('savings_goals');
+  const allocations = tx.objectStore('goal_allocations');
+  const pocketsReq = pockets.getAll();
+  const transactionsReq = tx.objectStore('transactions').getAll();
+  let pocketRows = null;
+  let transactionRows = null;
+
+  // Saldo dihitung dari ledger agar alokasi hasil migrasi tidak melebihi kas sebenarnya.
+  const migrate = () => {
+    if (pocketRows === null || transactionRows === null) return;
+    const balances = computePocketBalances(pocketRows, transactionRows);
+    const now = new Date().toISOString();
+    for (const pocket of pocketRows) {
+      const balance = balances.get(pocket.id) ?? 0n;
+      const target = BigInt(pocket.target_amount ?? 0);
+      if (target <= 0n) {
+        if (balance !== BigInt(pocket.balance ?? 0)) {
+          pockets.put({ ...pocket, balance, updated_at: now });
+        }
+        continue;
+      }
+      const goalId = uuid();
+      goals.put({
+        id: goalId,
+        user_id: pocket.user_id,
+        name: pocket.name,
+        color: pocket.color || '#16A36A',
+        icon: pocket.icon && pocket.icon !== 'wallet' ? pocket.icon : 'piggy-bank',
+        target_amount: target,
+        target_date: null,
+        note: 'Dimigrasikan dari kantong lama',
+        created_at: pocket.created_at || now,
+        updated_at: now
+      });
+      if (balance > 0n) {
+        allocations.put({
+          id: uuid(),
+          user_id: pocket.user_id,
+          goal_id: goalId,
+          wallet_id: pocket.id,
+          amount: balance,
+          direction: 'deposit',
+          date: pocket.created_at || now,
+          note: 'Saldo awal dimigrasikan',
+          created_at: now,
+          updated_at: now
+        });
+      }
+      pockets.put({ ...pocket, balance, target_amount: 0, updated_at: now });
+    }
+  };
+
+  pocketsReq.onsuccess = () => { pocketRows = pocketsReq.result; migrate(); };
+  transactionsReq.onsuccess = () => { transactionRows = transactionsReq.result; migrate(); };
+}
+
 export function createLocalDB() {
   let dbPromise;
 
@@ -38,16 +100,20 @@ export function createLocalDB() {
     if (!dbPromise) {
       dbPromise = new Promise((resolve, reject) => {
         const req = indexedDB.open(DB_NAME, DB_VERSION);
-        req.onupgradeneeded = () => {
+        req.onupgradeneeded = (event) => {
           const db = req.result;
+          const tx = req.transaction;
           for (const name of DB_STORES) {
             const store = db.objectStoreNames.contains(name)
-              ? req.transaction.objectStore(name)
+              ? tx.objectStore(name)
               : db.createObjectStore(name, { keyPath: 'id' });
             if (!store.indexNames.contains('user_id')) store.createIndex('user_id', 'user_id');
             if (!store.indexNames.contains('date')) store.createIndex('date', 'date');
             if (!store.indexNames.contains('email') && name === 'profiles') store.createIndex('email', 'email', { unique: false });
+            if (!store.indexNames.contains('goal_id') && name === 'goal_allocations') store.createIndex('goal_id', 'goal_id');
+            if (!store.indexNames.contains('wallet_id') && name === 'goal_allocations') store.createIndex('wallet_id', 'wallet_id');
           }
+          if (event.oldVersion < 2) migrateLegacyTargets(tx);
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);

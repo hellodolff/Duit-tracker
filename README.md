@@ -19,11 +19,20 @@ node server.cjs
 
 Buka `http://localhost:4173`. Jangan membuka `index.html` lewat `file://` karena login lokal memakai Web Crypto (atau fallback JS) yang hanya dijalankan di `localhost`/HTTPS.
 
-Secara default aplikasi berada di **mode pribadi**: langsung dibuka tanpa halaman login, lalu kantong pertama ditawarkan otomatis. Tidak ada data contoh/dummy. Cara mengaktifkan login kembali ada di bagian **Mode pribadi**.
+Secara default aplikasi berada di **mode pribadi**: langsung dibuka tanpa halaman login, lalu wallet pertama ditawarkan otomatis. Tidak ada data contoh/dummy. Cara mengaktifkan login kembali ada di bagian **Mode pribadi**.
+
+## Wallet dan Kantong
+
+Menu **Uang** punya dua tab:
+
+- **Wallet** menyimpan uang yang benar-benar ada: rekening bank, dompet tunai, atau e-wallet. Saldo wallet dihitung dari ledger transaksi dan totalnya adalah total kas.
+- **Kantong** menyimpan rencana dana masa depan seperti dana darurat atau tabungan berikutnya. **Isi kantong** memindahkan sebagian dana tersedia dari wallet ke kantong. Ini bukan pemasukan/pengeluaran dan tidak mengubah total kas.
+
+Menarik dana dari kantong mengembalikannya menjadi dana tersedia di wallet. Dana yang sudah dialokasikan tidak bisa dipakai untuk pengeluaran, transfer, utang, piutang, atau investasi sampai ditarik kembali.
 
 ## Mode pribadi (default)
 
-`FILE_AUTH_ENABLED = false` di `js/config.js` membuat aplikasi langsung dibuka tanpa halaman login. Profil lokal bernama **Pengguna** dibuat otomatis di IndexedDB, menu **Keluar** disembunyikan, dan kantong pertama langsung ditawarkan saat pertama kali dipakai.
+`FILE_AUTH_ENABLED = false` di `js/config.js` membuat aplikasi langsung dibuka tanpa halaman login. Profil lokal bernama **Pengguna** dibuat otomatis di IndexedDB, menu **Keluar** disembunyikan, dan wallet pertama langsung ditawarkan saat pertama kali dipakai.
 
 Kredensial Supabase yang sudah diisi tetap disimpan, tetapi tidak dipakai selama login dinonaktifkan (RLS Supabase memerlukan sesi login). Saat mau publish dan mengaktifkan login kembali:
 
@@ -113,7 +122,7 @@ Keduanya juga mengatur `sw.js` agar tidak di-cache browser (`no-cache`) dan bole
 5. Klik **Deploy**.
 6. Setelah selesai, buka **URL dasar** yang diberikan, misalnya `https://ruang-uang.vercel.app`.
 
-Aplikasi memakai routing hash (`#home`, `#transactions`, `#pockets`, `#investments`, `#profile`), **bukan** path seperti `/dashboard` atau `/home`. Kalau mengunjungi `https://domain.vercel.app/dashboard`, Vercel akan mengembalikan 404. Buka URL dasar lalu pilih menu di navigasi bawah.
+Aplikasi memakai routing hash (`#home`, `#transactions`, `#pockets`, `#investments`, `#profile`), **bukan** path seperti `/dashboard` atau `/home`. Route `#pockets` adalah menu **Uang**; alamat lama tetap kompatibel. Kalau mengunjungi `https://domain.vercel.app/dashboard`, Vercel akan mengembalikan 404. Buka URL dasar lalu pilih menu di navigasi bawah.
 
 Tidak perlu environment variable. `SUPABASE_URL` dan `SUPABASE_ANON_KEY` memang nilai publik (anon/publishable key) dan sudah ada di `js/config.js`. **Jangan pernah memasukkan service_role key.**
 
@@ -514,7 +523,7 @@ Untuk memakai Supabase:
 2. Isi `SUPABASE_URL` dan `SUPABASE_ANON_KEY` di `js/config.js` dengan **anon/public key** atau **publishable key** (jangan pernah service_role key).
 3. Di Supabase Dashboard → **Authentication → URL Configuration**, tambahkan origin yang dipakai ke **Redirect URLs**/Allow List: `http://localhost:4173`, `http://<IP-LAN>:4173`, domain deployment (`https://<NAMA>.vercel.app` / `https://<NAMA>.netlify.app`), dan `capacitor://localhost` jika sudah jadi app iOS. Tanpa ini, browser bisa menampilkan **Failed to fetch**.
 4. Muat ulang aplikasi. `MODE` akan otomatis berubah ke `supabase`. Klien Supabase sudah dibundel di `assets/js/supabase.js` (tidak bergantung CDN/esm.sh saat runtime). `npm run vendor:supabase` memperbarui bundel tersebut dari `@supabase/supabase-js` yang terpasang.
-5. Registrasi/login sekarang memakai Supabase Auth; setiap tabel dilindungi RLS dan seluruh perubahan finansial dikirim lewat RPC `apply_financial_changes` secara atomik, lalu saldo kantong dihitung ulang dari ledger di database.
+5. Registrasi/login sekarang memakai Supabase Auth; setiap tabel dilindungi RLS dan seluruh perubahan finansial dikirim lewat RPC `apply_financial_changes` secara atomik, lalu saldo wallet dihitung ulang dari ledger di database. Tabel `savings_goals` dan `goal_allocations` menyimpan kantong tanpa mencampurnya ke ledger kas.
 6. Jika email confirmation aktif, setelah daftar user harus membuka email verifikasi dulu sebelum bisa masuk. Pesan ini akan ditampilkan aplikasi, bukan error.
 
 ### Email rate limit exceeded
@@ -545,7 +554,8 @@ Aplikasi menerjemahkan error ini menjadi pesan yang menjelaskan penyebabnya.
 
 ## Aturan finansial
 
-- Transfer = satu baris ledger yang mengurangi kantong sumber dan menambah kantong tujuan; total kas tidak berubah.
+- Transfer = satu baris ledger yang mengurangi wallet sumber dan menambah wallet tujuan; total kas tidak berubah.
 - Utang, piutang, dan investasi tercatat sebagai jenis transaksi tersendiri, bukan pemasukan/pengeluaran konsumtif.
-- Saldo kantong selalu dihitung ulang dari seluruh ledger transaksi, bukan angka yang disjointi manual.
+- Saldo wallet selalu dihitung ulang dari seluruh ledger transaksi, bukan angka yang disjointi manual.
+- Isi/tarik kantong hanya mengubah alokasi dana, bukan total kas. Dana tersedia = saldo wallet - dana yang dialokasikan ke kantong.
 - Saldo negatif ditolak kecuali diaktifkan di Profil & pengaturan.

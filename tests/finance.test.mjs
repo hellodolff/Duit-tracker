@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {
   computePocketBalances, projectedBalances, totalCash, debtRemaining,
   receivableRemaining, replayInvestments, investmentMetrics, cashFlow, netWorth,
-  investmentValueSeries
+  investmentValueSeries, goalBalances, availableBalances, allocatedByWallet,
+  totalAllocated, goalPct, goalMonthlySuggestion
 } from '../js/finance.js';
 import { UNITS_SCALE } from '../js/config.js';
 
@@ -82,11 +83,60 @@ test('validasi menolak saldo negatif', () => {
   const candidate = tx('new', 'expense', 2000000, 'cash');
   assert.throws(
     () => projectedBalances(pockets, [tx('t1', 'income', 1000000, 'cash')], candidate),
-    /Saldo pocket tidak mencukupi/
+    /Saldo wallet tidak mencukupi/
   );
   assert.doesNotThrow(() => projectedBalances(
     pockets, [tx('t1', 'income', 1000000, 'cash')], candidate, { allowNegative: true }
   ));
+});
+
+test('isi kantong mengurangi dana tersedia tanpa mengubah total kas', () => {
+  const rows = [tx('t1', 'income', 1000000, 'cash')];
+  const allocations = [{ id: 'a1', goal_id: 'g1', wallet_id: 'cash', amount: 400000n, direction: 'deposit' }];
+  const balances = computePocketBalances(pockets, rows);
+  const available = availableBalances(balances, allocations);
+  assert.equal(balances.get('cash'), 1000000n);
+  assert.equal(totalCash(balances), 1000000n);
+  assert.equal(available.get('cash'), 600000n);
+  assert.equal(allocatedByWallet(allocations).get('cash'), 400000n);
+  assert.equal(totalAllocated(allocations), 400000n);
+  assert.equal(goalBalances([{ id: 'g1' }], allocations).get('g1'), 400000n);
+});
+
+test('tarik dari kantong mengembalikan dana tersedia', () => {
+  const rows = [tx('t1', 'income', 1000000, 'cash')];
+  const allocations = [
+    { id: 'a1', goal_id: 'g1', wallet_id: 'cash', amount: 400000n, direction: 'deposit' },
+    { id: 'a2', goal_id: 'g1', wallet_id: 'cash', amount: 150000n, direction: 'withdraw' }
+  ];
+  const available = availableBalances(computePocketBalances(pockets, rows), allocations);
+  assert.equal(available.get('cash'), 750000n);
+  assert.equal(goalBalances([{ id: 'g1' }], allocations).get('g1'), 250000n);
+});
+
+test('pengeluaran tidak boleh memakai dana yang sudah dialokasikan', () => {
+  const rows = [tx('t1', 'income', 1000000, 'cash')];
+  const allocations = [{ id: 'a1', goal_id: 'g1', wallet_id: 'cash', amount: 400000n, direction: 'deposit' }];
+  const candidate = tx('new', 'expense', 700000, 'cash');
+  assert.throws(
+    () => projectedBalances(pockets, rows, candidate, { allocations }),
+    /Saldo wallet tidak mencukupi/
+  );
+  assert.doesNotThrow(() => projectedBalances(
+    pockets, rows, candidate, { allocations, allowNegative: true }
+  ));
+});
+
+test('progres dan saran setoran kantong memakai BIGINT', () => {
+  assert.equal(goalPct(400000n, 1000000n), 40);
+  assert.equal(goalPct(1200000n, 1000000n), 100);
+  assert.equal(
+    goalMonthlySuggestion(
+      { target_amount: 1200000n, target_date: '2026-07-01T00:00:00Z' },
+      0n, new Date('2026-01-01T00:00:00Z')
+    ),
+    200000n
+  );
 });
 
 test('sisa utang dan piutang dihitung dari pembayaran', () => {

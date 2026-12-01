@@ -6,7 +6,9 @@ import {
   uuid, nowISO, escapeHtml, icon, formatIDR, formatUnits, parseRupiah, parseUnits,
   roundDiv, formatDate, dateKey, dayLabel, openSheet, closeSheet, confirmDialog, toast, refreshIcons
 } from './utils.js';
-import { projectedBalances, replayInvestments, investmentMetrics } from './finance.js';
+import {
+  projectedBalances, replayInvestments, investmentMetrics, computePocketBalances, availableBalances
+} from './finance.js';
 
 const S = () => appCtx.state;
 const user = () => S().user;
@@ -22,8 +24,11 @@ function moneyInput(value = '', name = 'price') {
 }
 
 function pocketOptions(selected = '') {
+  const available = availableBalances(
+    computePocketBalances(S().pockets, S().transactions), S().goalAllocations
+  );
   return `<select class="select" name="pocket_id">
-    ${S().pockets.map((p) => `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${escapeHtml(p.name)} · ${formatIDR(p.balance || 0n)}</option>`).join('')}
+    ${S().pockets.map((p) => `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${escapeHtml(p.name)} · tersedia ${formatIDR(available.get(p.id) || 0n)}</option>`).join('')}
   </select>`;
 }
 
@@ -114,7 +119,7 @@ export function openInvestmentTxForm(kind, investmentId) {
     body = `
       ${field('Jumlah unit', `<input class="input" name="units" inputmode="decimal" placeholder="${kind === 'sell' ? formatUnits(position.unitsScaled) : '0'}" autocomplete="off">`)}
       ${field('Harga per unit (Rp)', moneyInput(inv.current_price))}
-      ${field(kind === 'buy' ? 'Kantong sumber' : 'Kantong penerima', pocketOptions(S().pockets[0]?.id))}
+      ${field(kind === 'buy' ? 'Wallet sumber' : 'Wallet penerima', pocketOptions(S().pockets[0]?.id))}
       <div class="field-row">
         ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue()}">`)}
         ${field('Catatan', `<input class="input" name="note" maxlength="80" placeholder="Opsional">`)}
@@ -153,7 +158,7 @@ export function openInvestmentTxForm(kind, investmentId) {
           const amount = roundDiv(units * price, UNITS_SCALE);
           if (amount <= 0n) throw new Error('Nominal transaksi terlalu kecil.');
           const pocketId = data.get('pocket_id');
-          if (!pocketId) throw new Error('Pilih kantong.');
+          if (!pocketId) throw new Error('Pilih wallet.');
           txRow.units_scaled = units;
           txRow.amount = amount;
           const ledger = {
@@ -162,7 +167,9 @@ export function openInvestmentTxForm(kind, investmentId) {
             note: `${kind === 'buy' ? 'Beli' : 'Jual'} ${inv.name}`, ref_id: txRow.id,
             created_at: nowISO(), updated_at: nowISO()
           };
-          projectedBalances(S().pockets, S().transactions, ledger, { allowNegative: !!user().allow_negative });
+          projectedBalances(S().pockets, S().transactions, ledger, {
+            allowNegative: !!user().allow_negative, allocations: S().goalAllocations
+          });
           txRow.ledger_id = ledger.id;
           puts.transactions = [ledger];
           puts.investments.push({ ...inv, current_price: price, updated_at: nowISO() });

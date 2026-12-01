@@ -2,6 +2,13 @@ export const POCKET_COLORS = ['#2563EB', '#16A36A', '#E05252', '#F59E0B', '#8B5C
 
 export const POCKET_ICONS = ['wallet', 'piggy-bank', 'shopping-bag', 'plane', 'home', 'briefcase', 'shield', 'gift'];
 
+// Wallet menyimpan uang yang benar-benar ada. Kantong menyimpan rencana dana masa depan.
+export const WALLET_ICONS = ['wallet', 'landmark', 'smartphone', 'banknote', 'piggy-bank', 'briefcase', 'home', 'shield'];
+
+export const GOAL_COLORS = POCKET_COLORS;
+
+export const GOAL_ICONS = ['piggy-bank', 'shield', 'home', 'plane', 'gift', 'briefcase', 'graduation-cap', 'heart-pulse'];
+
 export const INCOME_CATEGORIES = [
   { id: 'salary', name: 'Gaji', icon: 'briefcase' },
   { id: 'freelance', name: 'Freelance', icon: 'laptop' },
@@ -52,7 +59,8 @@ export const CASH_AFFECTING_TYPES = Object.keys(TX_TYPES);
 
 export const DB_STORES = [
   'profiles', 'pockets', 'transactions', 'categories', 'debts', 'receivables',
-  'debt_payments', 'receivable_payments', 'investments', 'investment_transactions', 'pocket_transfers'
+  'debt_payments', 'receivable_payments', 'investments', 'investment_transactions', 'pocket_transfers',
+  'savings_goals', 'goal_allocations'
 ];
 
 export const HOME_TABS = [
