@@ -23,7 +23,7 @@ const forceLocal = search.get('local') === '1' || stored('ruang-uang-force-local
 export const MODE = !forceLocal && AUTH_ENABLED && SUPABASE_URL && SUPABASE_ANON_KEY ? 'supabase' : 'local';
 
 export const APP_NAME = 'Duit Tracker';
-export const APP_VERSION = '1.1.0';
+export const APP_VERSION = '1.2.0';
 export const CURRENCY = 'IDR';
 export const UNITS_SCALE = 1000000n; // 6 desimal untuk unit investasi
 export const PBKDF2_ITERATIONS = 120000;

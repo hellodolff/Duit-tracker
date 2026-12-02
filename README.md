@@ -27,7 +27,9 @@ Menu **Uang** punya tiga tab:
 
 - **Wallet** menyimpan uang yang benar-benar ada: rekening bank, dompet tunai, atau e-wallet. Saldo wallet dihitung dari ledger transaksi dan totalnya adalah total kas.
 - **Kantong** menyimpan rencana dana masa depan seperti dana darurat atau tabungan berikutnya. **Isi kantong** memindahkan sebagian dana tersedia dari wallet ke kantong. Ini bukan pemasukan/pengeluaran dan tidak mengubah total kas.
-- **Kartu** mencatat kartu kredit sebagai kewajiban, bukan dompet. **Belanja kartu** menambah tagihan tanpa mengurangi kas; **refund** mengurangi tagihan; **bayar tagihan** mengurangi kas wallet dan tagihan sekaligus. Limit tersedia = limit kartu - tagihan berjalan.
+- **Kartu** mencatat kartu kredit sebagai kewajiban, bukan dompet. **Belanja kartu** menambah tagihan tanpa mengurangi kas; **refund** mengurangi tagihan; **bayar tagihan** mengurangi kas wallet dan tagihan sekaligus. Limit tersedia = limit kartu - tagihan berjalan - sisa pokok cicilan yang belum dibayar.
+
+Fitur **cicilan** memungkinkan pembelian baru atau konversi belanja kartu yang sudah ada menjadi angsuran. Tagihan reguler hanya menampung angsuran bulan berjalan yang belum dibayar; sisa pokok cicilan mengurangi limit tersedia. Pembayaran angsuran mengurangi kas wallet dan menandai angsuran sesuai jadwal. Selisih pembulatan dirata ke angsuran terakhir. Cicilan yang sudah punya pembayaran tidak bisa diubah/dibatalkan secara bebas.
 
 Menarik dana dari kantong mengembalikannya menjadi dana tersedia di wallet. Dana yang sudah dialokasikan tidak bisa dipakai untuk pengeluaran, transfer, utang, piutang, atau investasi sampai ditarik kembali.
 
@@ -242,7 +244,7 @@ Lalu:
 
 Kalau UI lama masih muncul:
 
-1. Naikkan versi cache di baris pertama `sw.js`, misalnya `ruang-uang-v9` → `ruang-uang-v10`.
+1. Naikkan versi cache di baris pertama `sw.js`, misalnya `ruang-uang-v10` → `ruang-uang-v11`.
 2. Deploy ulang.
 3. Di browser, lakukan hard reload atau hapus app dari home screen lalu tambahkan lagi.
 
@@ -281,6 +283,7 @@ Langkah ini wajib karena file `js/` dan `assets/` tidak memakai nama file ber-ha
 - [ ] Site URL dan Redirect URLs Supabase sudah memakai domain deployment
 - [ ] Tidak ada error di browser console
 - [ ] Transaksi inti + ekspor CSV sudah diuji dari HP
+- [ ] Fitur cicilan (belanja baru/konversi, pembayaran angsuran, limit, net worth) sudah diuji
 - [ ] Versi cache `sw.js` sudah dinaikkan jika ada perubahan aset
 
 ## Test
@@ -521,11 +524,11 @@ Untuk memakai Supabase:
 1. Buat project Supabase, lalu jalankan berurutan di SQL Editor:
    `supabase/schema.sql`, `supabase/policies.sql`, `supabase/functions.sql`, `supabase/fix-permissions.sql`.
    File terakhir mencegah error **permission denied for table profiles**.
-   Untuk database yang sudah pernah memakai versi sebelumnya, jalankan ulang keempat file dengan urutan yang sama. Migrasi bersifat idempotent dan akan menambahkan tabel `credit_cards` serta kolom `credit_card_id` pada transaksi.
+   Untuk database yang sudah pernah memakai versi sebelumnya, jalankan ulang keempat file dengan urutan yang sama. Migrasi bersifat idempotent dan akan menambahkan tabel `credit_cards`, tabel `card_installments`, tabel `card_installment_entries`, serta kolom `credit_card_id` pada transaksi.
 2. Isi `SUPABASE_URL` dan `SUPABASE_ANON_KEY` di `js/config.js` dengan **anon/public key** atau **publishable key** (jangan pernah service_role key).
 3. Di Supabase Dashboard → **Authentication → URL Configuration**, tambahkan origin yang dipakai ke **Redirect URLs**/Allow List: `http://localhost:4173`, `http://<IP-LAN>:4173`, domain deployment (`https://<NAMA>.vercel.app` / `https://<NAMA>.netlify.app`), dan `capacitor://localhost` jika sudah jadi app iOS. Tanpa ini, browser bisa menampilkan **Failed to fetch**.
 4. Muat ulang aplikasi. `MODE` akan otomatis berubah ke `supabase`. Klien Supabase sudah dibundel di `assets/js/supabase.js` (tidak bergantung CDN/esm.sh saat runtime). `npm run vendor:supabase` memperbarui bundel tersebut dari `@supabase/supabase-js` yang terpasang.
-5. Registrasi/login sekarang memakai Supabase Auth; setiap tabel dilindungi RLS dan seluruh perubahan finansial dikirim lewat RPC `apply_financial_changes` secara atomik, lalu saldo wallet dihitung ulang dari ledger di database. Tabel `savings_goals` dan `goal_allocations` menyimpan kantong tanpa mencampurnya ke ledger kas. Tabel `credit_cards` menyimpan kartu kredit secara terpisah dari wallet; transaksi `card_charge`, `card_refund`, dan `card_payment` menyimpan pergerakan tagihan kartu di ledger yang sama.
+5. Registrasi/login sekarang memakai Supabase Auth; setiap tabel dilindungi RLS dan seluruh perubahan finansial dikirim lewat RPC `apply_financial_changes` secara atomik, lalu saldo wallet dihitung ulang dari ledger di database. Tabel `savings_goals` dan `goal_allocations` menyimpan kantong tanpa mencampurnya ke ledger kas. Tabel `credit_cards` menyimpan kartu kredit secara terpisah dari wallet; transaksi `card_charge`, `card_refund`, dan `card_payment` menyimpan pergerakan tagihan kartu di ledger yang sama. Tabel `card_installments` dan `card_installment_entries` menyimpan skema dan pembayaran cicilan, sedangkan transaksi `card_installment_charge` serta `card_installment_payment` menjadi bagian ledger tagihan.
 6. Jika email confirmation aktif, setelah daftar user harus membuka email verifikasi dulu sebelum bisa masuk. Pesan ini akan ditampilkan aplikasi, bukan error.
 
 ### Email rate limit exceeded

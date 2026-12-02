@@ -2,7 +2,8 @@ import { appCtx, header, sectionHead, emptyState, iconBox } from '../ui.js';
 import {
   computePocketBalances, totalCash, allocatedByWallet, availableBalances,
   goalBalances, totalGoalTarget, goalPct, goalMonthlySuggestion,
-  cardBalances, cardAvailableLimit, totalCardBills
+  cardBalances, cardAvailableLimit, cardBillSummary,
+  installmentSummary, installmentDueTotal, installmentRemainingTotal
 } from '../finance.js';
 import { formatIDR, formatDate, escapeHtml, icon } from '../utils.js';
 import { openPocketDetail, openGoalDetail, openCardDetail } from '../forms.js';
@@ -13,6 +14,22 @@ function moneySnapshot() {
   const ledger = computePocketBalances(S().pockets, S().transactions);
   const balances = goalBalances(S().goals, S().goalAllocations);
   const cards = cardBalances(S().creditCards, S().transactions);
+  const installment = installmentSummary(S().cardInstallments, S().cardInstallmentEntries, S().transactions);
+  const cardSummaries = new Map(
+    S().creditCards.map((card) => [
+      card.id,
+      cardBillSummary(card, S().transactions, installment.byCard.get(card.id) || null)
+    ])
+  );
+  const regularCardBills = [...cards.values()].reduce(
+    (sum, value) => sum + (value > 0n ? value : 0n), 0n
+  );
+  const installmentDue = installmentDueTotal(installment);
+  const installmentRemaining = installmentRemainingTotal(installment);
+  const cardLimits = S().creditCards.reduce((sum, card) => {
+    const summary = cardSummaries.get(card.id);
+    return sum + cardAvailableLimit(card, summary?.regularPositive || 0n, summary?.remainingPrincipal || 0n);
+  }, 0n);
   return {
     ledger,
     cash: totalCash(ledger),
@@ -22,8 +39,14 @@ function moneySnapshot() {
     goalTotal: [...balances.values()].reduce((sum, value) => sum + value, 0n),
     targetTotal: totalGoalTarget(S().goals),
     cards,
-    cardBills: totalCardBills(cards),
-    cardLimits: S().creditCards.reduce((sum, card) => sum + cardAvailableLimit(card, cards.get(card.id) || 0n), 0n)
+    installments: S().cardInstallments,
+    installment,
+    installmentDue,
+    installmentRemaining,
+    cardBills: regularCardBills,
+    cardTotalBills: regularCardBills + installmentDue,
+    cardSummaries,
+    cardLimits
   };
 }
 
@@ -105,32 +128,41 @@ function goalHtml(snapshot) {
 
 function cardHtml(snapshot) {
   const tiles = S().creditCards.map((card) => {
-    const bill = snapshot.cards.get(card.id) || 0n;
-    const available = cardAvailableLimit(card, bill);
+    const summary = snapshot.cardSummaries.get(card.id)
+      || cardBillSummary(card, S().transactions, null);
+    const bill = summary.regularPositive + summary.due;
+    const available = cardAvailableLimit(card, summary.regularPositive, summary.remainingPrincipal);
+    const limit = BigInt(card.limit_amount || 0);
+    const pct = limit > 0n ? Math.min(100, Number((summary.usedLimit * 100n) / limit)) : 0;
     const last4 = card.last4 ? ` ···· ${escapeHtml(card.last4)}` : '';
+    const installmentText = summary.remaining > 0n ? `Cicilan ${formatIDR(summary.remaining)}` : 'Tanpa cicilan';
     return `<div class="credit-card clickable" data-card-id="${card.id}" role="button" tabindex="0" style="background:linear-gradient(135deg,${escapeHtml(card.color)},#0F172A)">
       <div class="cc-top">
         <div class="cc-name">${escapeHtml(card.name)}${last4}</div>
         ${icon(card.icon || 'credit-card')}
       </div>
-      <div class="cc-bill-label">Tagihan berjalan</div>
+      <div class="cc-bill-label">Tagihan saat ini</div>
       <div class="cc-bill">${formatIDR(bill)}</div>
-      <div class="cc-foot"><span>Limit tersedia ${formatIDR(available)}</span><span>${card.due_day ? `Jatuh tempo tgl ${card.due_day}` : 'Tanpa jatuh tempo'}</span></div>
+      <div class="cc-foot"><span>${escapeHtml(installmentText)} · Limit tersedia ${formatIDR(available)}</span><span>${card.due_day ? `Jatuh tempo tgl ${card.due_day}` : 'Tanpa jatuh tempo'}</span></div>
+      <div class="progress"><span style="width:${pct}%;background:${escapeHtml(card.color)}"></span></div>
+      <div class="progress-label"><span>${pct}% terpakai</span><span>Limit ${formatIDR(limit)}</span></div>
     </div>`;
   }).join('');
 
   return `
     <div class="stat-grid">
-      <div class="stat-card"><div class="stat-label">${icon('credit-card')} Total tagihan</div><div class="stat-value" data-testid="total-card-bill">${formatIDR(snapshot.cardBills)}</div></div>
+      <div class="stat-card"><div class="stat-label">${icon('credit-card')} Total tagihan</div><div class="stat-value" data-testid="total-card-bill">${formatIDR(snapshot.cardTotalBills)}</div></div>
+      <div class="stat-card"><div class="stat-label">${icon('calendar-clock')} Jatuh tempo cicilan</div><div class="stat-value">${formatIDR(snapshot.installmentDue)}</div></div>
+      <div class="stat-card"><div class="stat-label">${icon('wallet-cards')} Sisa cicilan</div><div class="stat-value">${formatIDR(snapshot.installmentRemaining)}</div></div>
       <div class="stat-card"><div class="stat-label">${icon('circle-check-big')} Limit tersedia</div><div class="stat-value">${formatIDR(snapshot.cardLimits)}</div></div>
-      <div class="stat-card"><div class="stat-label">${icon('layers-3')} Jumlah kartu</div><div class="stat-value">${S().creditCards.length}</div></div>
+      <div class="stat-card"><div class="stat-label">${icon('wallet-cards')} Jumlah kartu</div><div class="stat-value">${S().creditCards.length}</div></div>
       <div class="stat-card"><div class="stat-label">${icon('wallet')} Total kas</div><div class="stat-value" data-testid="total-cash">${formatIDR(snapshot.cash)}</div></div>
     </div>
     ${sectionHead('Kartu kredit', `<button class="section-link" data-action="add-card">${icon('plus')} Tambah</button>`)}
     ${S().creditCards.length ? tiles
       : emptyState('credit-card', 'Belum ada kartu kredit', 'Kartu kredit mencatat kewajiban belanja. Saldo wallet baru berkurang saat tagihan dibayar.', `<button class="btn btn-primary" data-action="add-card">${icon('plus')} Tambah kartu pertama</button>`)}
     <div class="card card-pad" style="margin-top:12px">
-      <div class="row-sub">Belanja kartu tidak mengubah total kas. Saat tagihan dibayar dari wallet, kas berkurang dan tagihan ikut turun.</div>
+      <div class="row-sub">Belanja kartu tidak mengubah total kas. Angsuran cicilan memakai limit; baru pembayaran angsuran yang mengurangi wallet.</div>
     </div>
     <div class="form-actions" style="margin-top:16px">
       <button class="btn btn-primary" data-action="add-card">${icon('plus')} Kartu baru</button>

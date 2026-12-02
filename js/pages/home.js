@@ -7,7 +7,8 @@ import {
 import {
   computePocketBalances, totalCash, cashFlow, breakdown, chartSeries, balanceSeries,
   replayInvestments, investmentMetrics, netWorth, debtRemaining, receivableRemaining,
-  goalBalances, goalPct, cardBalances, totalCardBills
+  goalBalances, goalPct, cardBalances, cardAvailableLimit, cardBillSummary, totalCardBills,
+  installmentSummary, installmentRemainingTotal
 } from '../finance.js';
 import { transactionRow, openPocketDetail, openGoalDetail, openCardDetail, openTransactionDetail } from '../forms.js';
 
@@ -95,10 +96,14 @@ function summaryHtml(cash, current, previous, pockets, balances, goals, recent) 
     ${S().creditCards.length ? `
       ${sectionHead('Kartu kredit', `<a class="section-link" href="#pockets" data-money-tab="cards">Kelola ${icon('chevron-right')}</a>`)}
       <div class="card">${S().creditCards.map((card) => {
-        const bill = cards.get(card.id) || 0n;
+        const installment = installmentSummary(S().cardInstallments, S().cardInstallmentEntries, S().transactions);
+        const rollup = installment.byCard.get(card.id) || null;
+        const cardSummary = cardBillSummary(card, S().transactions, rollup);
+        const bill = cardSummary.regularPositive + cardSummary.due;
+        const available = cardAvailableLimit(card, cardSummary.regularPositive, cardSummary.remainingPrincipal);
         return `<div class="list-row clickable" data-card-id="${card.id}" role="button" tabindex="0">
           <div class="icon-box" style="background:${escapeHtml(card.color)}1A;color:${escapeHtml(card.color)}">${icon(card.icon || 'credit-card')}</div>
-          <div class="row-main"><div class="row-title">${escapeHtml(card.name)}${card.last4 ? ` ···· ${escapeHtml(card.last4)}` : ''}</div><div class="row-sub">Tagihan berjalan · limit ${formatIDR(card.limit_amount || 0)}</div></div>
+          <div class="row-main"><div class="row-title">${escapeHtml(card.name)}${card.last4 ? ` ···· ${escapeHtml(card.last4)}` : ''}</div><div class="row-sub">${cardSummary.remaining > 0n ? `Cicilan ${formatIDR(cardSummary.remaining)} · Limit ${formatIDR(available)}` : `Limit ${formatIDR(available)}`}</div></div>
           <div class="row-end"><div class="row-amount">${formatIDR(bill)}</div></div>
           <span class="row-chevron">${icon('chevron-right')}</span>
         </div>`;
@@ -134,6 +139,8 @@ function analyticsHtml() {
   const investments = S().investments.map((i) => ({ ...i, position: positions.get(i.id) }));
   const cards = cardBalances(S().creditCards, tx);
   const cardBillTotal = totalCardBills(cards);
+  const installment = installmentSummary(S().cardInstallments, S().cardInstallmentEntries, tx);
+  const cardInstallmentRemaining = installmentRemainingTotal(installment);
   const worth = netWorth({
     cash,
     investments,
@@ -141,7 +148,8 @@ function analyticsHtml() {
     debtPayments: S().debtPayments,
     receivables: S().receivables,
     receivablePayments: S().receivablePayments,
-    cardBills: [...cards.values()]
+    cardBills: [...cards.values()],
+    cardInstallments: cardInstallmentRemaining
   });
   const debtTotal = S().debts.reduce((s, d) => s + debtRemaining(d, S().debtPayments.filter((p) => p.debt_id === d.id)), 0n);
   const recvTotal = S().receivables.reduce((s, r) => s + receivableRemaining(r, S().receivablePayments.filter((p) => p.receivable_id === r.id)), 0n);
@@ -166,6 +174,7 @@ function analyticsHtml() {
         <div><span>Piutang</span><strong>${formatIDR(recvTotal)}</strong></div>
         <div><span>Utang</span><strong>${formatIDR(debtTotal)}</strong></div>
         <div><span>Kartu</span><strong>${formatIDR(cardBillTotal)}</strong></div>
+        <div><span>Cicilan</span><strong>${formatIDR(cardInstallmentRemaining)}</strong></div>
       </div>
     </div>
     <div class="stat-grid">

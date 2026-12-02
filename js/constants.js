@@ -60,7 +60,9 @@ export const TX_TYPES = {
   invest_sell: { label: 'Jual Investasi', icon: 'badge-dollar-sign', sign: 1, tone: 'success' },
   card_charge: { label: 'Belanja Kartu', icon: 'credit-card', sign: 0, tone: 'primary' },
   card_refund: { label: 'Refund Kartu', icon: 'rotate-ccw', sign: 0, tone: 'success' },
-  card_payment: { label: 'Bayar Kartu', icon: 'circle-check-big', sign: -1, tone: 'warning' }
+  card_payment: { label: 'Bayar Kartu', icon: 'circle-check-big', sign: -1, tone: 'warning' },
+  card_installment_charge: { label: 'Belanja Cicilan', icon: 'calendar-clock', sign: 0, tone: 'primary' },
+  card_installment_payment: { label: 'Bayar Cicilan', icon: 'calendar-check', sign: -1, tone: 'warning' }
 };
 
 export const CASH_AFFECTING_TYPES = Object.keys(TX_TYPES);
@@ -68,7 +70,7 @@ export const CASH_AFFECTING_TYPES = Object.keys(TX_TYPES);
 export const DB_STORES = [
   'profiles', 'pockets', 'transactions', 'categories', 'debts', 'receivables',
   'debt_payments', 'receivable_payments', 'investments', 'investment_transactions', 'pocket_transfers',
-  'savings_goals', 'goal_allocations', 'credit_cards'
+  'savings_goals', 'goal_allocations', 'credit_cards', 'card_installments', 'card_installment_entries'
 ];
 
 export const HOME_TABS = [

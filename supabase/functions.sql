@@ -6,7 +6,7 @@ begin
      set balance = coalesce((
            select sum(case
              when t.type in ('income','debt_disburse','receivable_payment','invest_sell') then t.amount
-             when t.type in ('expense','debt_payment','receivable_disburse','invest_buy','card_payment') then -t.amount
+             when t.type in ('expense','debt_payment','receivable_disburse','invest_buy','card_payment','card_installment_payment') then -t.amount
              when t.type = 'transfer' and t.to_pocket_id = p.id then t.amount
              when t.type = 'transfer' and t.pocket_id = p.id then -t.amount
              else 0
@@ -46,7 +46,7 @@ declare
   allowed text[] := array[
     'pockets','categories','credit_cards','transactions','debts','receivables',
     'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers',
-    'savings_goals','goal_allocations'
+    'savings_goals','goal_allocations','card_installments','card_installment_entries'
   ];
 begin
   if auth.uid() is null then

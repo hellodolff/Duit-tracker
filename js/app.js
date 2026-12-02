@@ -18,7 +18,7 @@ const state = {
   user: null,
   pockets: [], transactions: [], categories: [], debts: [], receivables: [],
   debtPayments: [], receivablePayments: [], investments: [], investmentTx: [], pocketTransfers: [],
-  goals: [], goalAllocations: [], creditCards: [],
+  goals: [], goalAllocations: [], creditCards: [], cardInstallments: [], cardInstallmentEntries: [],
   moneyTab: 'wallet',
   homeTab: 'summary',
   range: 'month',
@@ -35,12 +35,14 @@ async function loadData() {
   const safe = (promise) => promise.catch(() => []);
   const [
     pockets, transactions, categories, debts, receivables, debtPayments, receivablePayments,
-    investments, investmentTransactions, pocketTransfers, goals, goalAllocations, creditCards
+    investments, investmentTransactions, pocketTransfers, goals, goalAllocations, creditCards,
+    cardInstallments, cardInstallmentEntries
   ] = await Promise.all([
     db.getAll('pockets'), db.getAll('transactions'), db.getAll('categories'), db.getAll('debts'),
     db.getAll('receivables'), db.getAll('debt_payments'), db.getAll('receivable_payments'),
     db.getAll('investments'), db.getAll('investment_transactions'), db.getAll('pocket_transfers'),
-    safe(db.getAll('savings_goals')), safe(db.getAll('goal_allocations')), safe(db.getAll('credit_cards'))
+    safe(db.getAll('savings_goals')), safe(db.getAll('goal_allocations')), safe(db.getAll('credit_cards')),
+    safe(db.getAll('card_installments')), safe(db.getAll('card_installment_entries'))
   ]);
   Object.assign(state, {
     pockets: pockets.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
@@ -48,7 +50,12 @@ async function loadData() {
     investments, investmentTx: investmentTransactions, pocketTransfers,
     goals: goals.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
     goalAllocations,
-    creditCards: creditCards.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
+    creditCards: creditCards.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
+    cardInstallments: cardInstallments.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
+    cardInstallmentEntries: cardInstallmentEntries.sort((a, b) => {
+      const due = String(a.due_date || '').localeCompare(String(b.due_date || ''));
+      return due || Number(a.sequence || 0) - Number(b.sequence || 0);
+    })
   });
 }
 

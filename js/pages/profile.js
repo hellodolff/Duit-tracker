@@ -6,7 +6,7 @@ import { TX_TYPES } from '../constants.js';
 import {
   formatIDR, formatDate, escapeHtml, icon, toast, confirmDialog, downloadCSV, openSheet, refreshIcons
 } from '../utils.js';
-import { debtRemaining, receivableRemaining, goalBalances, cardBalances } from '../finance.js';
+import { debtRemaining, receivableRemaining, goalBalances, cardBalances, installmentSummary } from '../finance.js';
 
 const S = () => appCtx.state;
 const user = () => S().user;
@@ -45,7 +45,7 @@ export function renderProfile() {
     </div>
     ${section('Data')}
     <div class="card">
-      <div class="list-row clickable" data-action="export-data">${iconBox('download', 'primary')}<div class="row-main"><div class="row-title">Ekspor data ke CSV</div><div class="row-sub">Transaksi, wallet, kantong, kartu, utang, piutang, investasi</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
+      <div class="list-row clickable" data-action="export-data">${iconBox('download', 'primary')}<div class="row-main"><div class="row-title">Ekspor data ke CSV</div><div class="row-sub">Transaksi, wallet, kantong, kartu, cicilan, utang, piutang, investasi</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
       <div class="list-row clickable" data-action="app-info">${iconBox('info')}<div class="row-main"><div class="row-title">Tentang aplikasi</div><div class="row-sub">Versi ${APP_VERSION} · ${MODE === 'supabase' ? 'Supabase' : 'Mode lokal'}</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
     </div>
     ${AUTH_ENABLED ? `
@@ -170,6 +170,30 @@ function exportData() {
     rows.push([
       'kartu_kredit', c.id, '', c.name, c.issuer || '', c.last4 ? `···· ${c.last4}` : '',
       (cardBills.get(c.id) || 0n).toString(), `limit:${c.limit_amount || 0}${c.due_day ? ` · jatuh_tempo:${c.due_day}` : ''}`
+    ]);
+  }
+  const installmentSummaryData = installmentSummary(S().cardInstallments, S().cardInstallmentEntries, S().transactions);
+  const sortedInstallments = [...S().cardInstallments].sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  for (const item of sortedInstallments) {
+    const state = installmentSummaryData.byInstallment.get(item.id);
+    const status = item.status === 'cancelled' ? 'Dihentikan' : state?.completed ? 'Lunas' : 'Berjalan';
+    rows.push([
+      'cicilan', item.id, formatDate(item.start_date, 'YYYY-MM-DD'), item.name,
+      cardName(item.credit_card_id), item.principal_amount.toString(),
+      `status:${status};tenor:${item.tenor};angsuran:${item.monthly_amount};total:${item.total_amount};fee:${item.fee_amount};sisa:${state?.remainingAmount || 0n}`
+    ]);
+  }
+  const sortedInstallmentEntries = [...S().cardInstallmentEntries].sort((a, b) => {
+    const due = String(a.due_date || '').localeCompare(String(b.due_date || ''));
+    return due || Number(a.sequence || 0) - Number(b.sequence || 0);
+  });
+  for (const entry of sortedInstallmentEntries) {
+    const installment = S().cardInstallments.find((item) => item.id === entry.installment_id);
+    const state = installment ? installmentSummaryData.byInstallment.get(installment.id) : null;
+    rows.push([
+      'jadwal_cicilan', entry.id, formatDate(entry.due_date, 'YYYY-MM-DD'), `Angsuran ${entry.sequence} · ${installment?.name || ''}`,
+      installment ? `cicilan:${installment.id}` : '', entry.amount.toString(),
+      `sisa:${entry.remainingAmount};pembayaran:${entry.paidAmount}`
     ]);
   }
   for (const d of [...S().debts].sort(sortByDate)) rows.push(['utang', d.id, formatDate(d.date, 'YYYY-MM-DD'), d.lender_name, '', '', d.principal.toString(), `sisa:${debtRemaining(d, S().debtPayments.filter((p) => p.debt_id === d.id))}${d.note ? ` · ${d.note}` : ''}`]);

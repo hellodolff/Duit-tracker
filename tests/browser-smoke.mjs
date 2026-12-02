@@ -166,6 +166,43 @@ try {
   assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp650.000');
   log('persistence after reload', 'ok');
 
+  // Cicilan: pembelian baru, jadwal, pembayaran, dan pengaruh kas.
+  await page.locator('[data-nav="money"]').click();
+  await page.locator('[data-action="money-tab"][data-tab="cards"]').click();
+  await page.waitForSelector('.credit-card');
+  await page.locator('.credit-card').first().click();
+  await page.locator('#sheet [data-action="card-installments"]').click();
+  await page.locator('[data-action="new-installment"]').click();
+  await page.locator('#sheet select[name="source_tx_id"]').selectOption('');
+  await page.locator('#sheet input[name="name"]').fill('Belanja Handphone');
+  await page.locator('#sheet input[name="principal_amount"]').fill('100000');
+  await page.locator('#sheet input[name="tenor"]').fill('2');
+  await page.locator('#sheet input[name="fee_amount"]').fill('0');
+  await page.locator('#sheet input[name="monthly_amount"]').fill('50000');
+  await page.locator('#sheet input[name="start_date"]').fill('2026-12-01');
+  await submitSheet();
+
+  await page.locator('[data-nav="money"]').click();
+  await page.locator('[data-action="money-tab"][data-tab="cards"]').click();
+  await page.waitForSelector('.credit-card');
+  await page.locator('.credit-card').first().click();
+  await page.locator('#sheet [data-action="card-installments"]').click();
+  await page.waitForSelector('[data-installment-id]');
+  await page.locator('[data-installment-id]').first().click();
+  await page.waitForSelector('#sheet [data-action="pay-installment"]');
+  await page.locator('#sheet [data-action="pay-installment"]').click();
+  await fillMoney('50000');
+  await page.locator('#sheet select[name="pocket_id"]').selectOption({ index: 1 });
+  await page.locator('#sheet input[name="date"]').fill('2026-12-01');
+  await page.locator('#sheet button[type="submit"]').click();
+  await page.waitForSelector('#sheet [data-action="pay-installment"]', { timeout: 10000 });
+  await page.locator('#sheet-close').click();
+  await page.waitForFunction(() => !document.getElementById('sheet').classList.contains('is-open'), null, { timeout: 10000 });
+
+  await page.locator('[data-nav="home"]').click();
+  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp600.000');
+  log('installment creates bill, payment reduces cash', 'ok');
+
   await page.locator('[data-nav="profile"]').click();
   await page.locator('[data-action="logout"]').click();
   await page.locator('[data-action="confirm-yes"]').click();

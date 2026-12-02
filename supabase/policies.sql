@@ -4,6 +4,8 @@ alter table public.pockets enable row level security;
 alter table public.categories enable row level security;
 alter table public.credit_cards enable row level security;
 alter table public.transactions enable row level security;
+alter table public.card_installments enable row level security;
+alter table public.card_installment_entries enable row level security;
 alter table public.debts enable row level security;
 alter table public.receivables enable row level security;
 alter table public.debt_payments enable row level security;
@@ -25,7 +27,7 @@ begin
   foreach t in array array[
     'pockets','categories','credit_cards','transactions','debts','receivables',
     'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers',
-    'savings_goals','goal_allocations'
+    'savings_goals','goal_allocations','card_installments','card_installment_entries'
   ] loop
     execute format('drop policy if exists %I on public.%I', 'own_select_' || t, t);
     execute format('create policy %I on public.%I for select to authenticated using (user_id = auth.uid())', 'own_select_' || t, t);

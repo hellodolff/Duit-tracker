@@ -16,6 +16,7 @@ function cashDelta(tx) {
     case 'receivable_disburse':
     case 'invest_buy':
     case 'card_payment':
+    case 'card_installment_payment':
       return { [tx.pocket_id]: -amount };
     case 'transfer':
       return { [tx.pocket_id]: -amount, [tx.to_pocket_id]: amount };
@@ -122,15 +123,206 @@ export function cardBalances(cards, transactions) {
   return balances;
 }
 
-export function cardAvailableLimit(card, balance) {
+export function cardAvailableLimit(card, balance, installmentPrincipal = 0n) {
   const limit = big(card.limit_amount);
-  const left = limit - big(balance);
+  const regular = big(balance) > 0n ? big(balance) : 0n;
+  const left = limit - regular - big(installmentPrincipal);
   if (left <= 0n) return 0n;
   return left > limit ? limit : left;
 }
 
 export function totalCardBills(balances) {
   return [...balances.values()].reduce((sum, value) => sum + (big(value) > 0n ? big(value) : 0n), 0n);
+}
+
+// Pembayaran cicilan tidak mengubah tagihan reguler. Status lunas dihitung dari
+// transaksi `card_installment_payment` yang menunjuk ke id jadwal angsuran.
+export function installmentPaymentsByEntry(transactions) {
+  const paid = new Map();
+  for (const tx of transactions) {
+    if (tx.type !== 'card_installment_payment' || !tx.ref_id) continue;
+    paid.set(tx.ref_id, (paid.get(tx.ref_id) || 0n) + big(tx.amount));
+  }
+  return paid;
+}
+
+export function installmentState(installment, entries, paymentsOrTransactions = [], asOf = new Date()) {
+  const paidMap = paymentsOrTransactions instanceof Map
+    ? paymentsOrTransactions
+    : installmentPaymentsByEntry(paymentsOrTransactions || []);
+  const rows = entries
+    .filter((entry) => entry.installment_id === installment.id)
+    .sort((a, b) => Number(a.sequence) - Number(b.sequence));
+  const asOfTime = new Date(asOf).getTime();
+
+  let totalAmount = 0n;
+  let totalPrincipal = 0n;
+  let paidAmount = 0n;
+  let paidCount = 0;
+  let remainingAmount = 0n;
+  let remainingPrincipal = 0n;
+  let dueAmount = 0n;
+  let nextDueDate = null;
+
+  const detailed = rows.map((entry) => {
+    const amount = big(entry.amount);
+    const principal = big(entry.principal_amount);
+    const rawPaid = paidMap.get(entry.id) || 0n;
+    const paid = rawPaid > amount ? amount : rawPaid < 0n ? 0n : rawPaid;
+    const left = amount - paid;
+    const paidPrincipal = amount > 0n ? roundDiv(principal * paid, amount) : 0n;
+    const leftPrincipal = principal - paidPrincipal > 0n ? principal - paidPrincipal : 0n;
+
+    totalAmount += amount;
+    totalPrincipal += principal;
+    paidAmount += paid;
+    if (left === 0n) paidCount += 1;
+    remainingAmount += left;
+    remainingPrincipal += leftPrincipal;
+
+    if (left > 0n) {
+      const dueTime = new Date(entry.due_date).getTime();
+      if (dueTime <= asOfTime) dueAmount += left;
+      if (!nextDueDate || dueTime < new Date(nextDueDate).getTime()) nextDueDate = entry.due_date;
+    }
+
+    return {
+      ...entry,
+      paidAmount: paid,
+      remainingAmount: left,
+      remainingPrincipal: leftPrincipal
+    };
+  });
+
+  const cancelled = installment.status === 'cancelled';
+  return {
+    ...installment,
+    entries: detailed,
+    totalAmount,
+    totalPrincipal,
+    paidAmount,
+    paidCount,
+    entryCount: rows.length,
+    remainingAmount: cancelled ? 0n : remainingAmount,
+    remainingPrincipal: cancelled ? 0n : remainingPrincipal,
+    dueAmount: cancelled ? 0n : dueAmount,
+    nextDueDate: cancelled || paidCount === rows.length ? null : nextDueDate,
+    completed: rows.length > 0 && paidCount === rows.length,
+    cancelled
+  };
+}
+
+export function installmentSummary(installments, entries, transactions, asOf = new Date()) {
+  const payments = installmentPaymentsByEntry(transactions);
+  const byInstallment = new Map();
+  const byCard = new Map();
+
+  for (const installment of installments) {
+    const state = installmentState(installment, entries, payments, asOf);
+    byInstallment.set(installment.id, state);
+
+    if (!byCard.has(installment.credit_card_id)) {
+      byCard.set(installment.credit_card_id, {
+        due: 0n,
+        remaining: 0n,
+        remainingPrincipal: 0n,
+        activeCount: 0,
+        count: 0,
+        nextDueDate: null
+      });
+    }
+    const card = byCard.get(installment.credit_card_id);
+    card.due += state.dueAmount;
+    card.remaining += state.remainingAmount;
+    card.remainingPrincipal += state.remainingPrincipal;
+    card.count += 1;
+    if (!state.cancelled && !state.completed) card.activeCount += 1;
+    if (state.nextDueDate && (!card.nextDueDate
+      || new Date(state.nextDueDate).getTime() < new Date(card.nextDueDate).getTime())) {
+      card.nextDueDate = state.nextDueDate;
+    }
+  }
+
+  return { byInstallment, byCard, payments };
+}
+
+export function installmentDueTotal(summary) {
+  return [...summary.byCard.values()].reduce((sum, card) => sum + card.due, 0n);
+}
+
+export function installmentRemainingTotal(summary) {
+  return [...summary.byCard.values()].reduce((sum, card) => sum + card.remaining, 0n);
+}
+
+export function cardBillSummary(card, transactions, cardInstallment = null) {
+  const regular = cardBalances([card], transactions).get(card.id) || 0n;
+  const regularPositive = regular > 0n ? regular : 0n;
+  const due = big(cardInstallment?.due || 0n);
+  const remaining = big(cardInstallment?.remaining || 0n);
+  const remainingPrincipal = big(cardInstallment?.remainingPrincipal || 0n);
+  return {
+    regular,
+    regularPositive,
+    due,
+    remaining,
+    remainingPrincipal,
+    total: regularPositive + due,
+    outstanding: regularPositive + remaining,
+    usedLimit: regularPositive + remainingPrincipal
+  };
+}
+
+// Tanggal angsuran berikutnya, dengan hari yang dijepit ke akhir bulan.
+export function addMonthsClamped(iso, months) {
+  const base = new Date(iso);
+  const day = base.getDate();
+  const target = new Date(base.getFullYear(), base.getMonth() + months, 1, 12, 0, 0, 0);
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  target.setDate(Math.min(day, lastDay));
+  return target.toISOString();
+}
+
+// Jadwal angsuran memakai total pembayaran (pokok + fee) dan sisanya menjadi
+// angsuran terakhir. Sisa pembulatan selalu ditangkap oleh angsuran final.
+export function buildInstallmentSchedule({ principal, tenor, monthly, startDate, fee = 0n }) {
+  const pokok = big(principal);
+  const angsuran = big(monthly);
+  const biaya = big(fee);
+  const bulan = Number(tenor);
+  if (!Number.isInteger(bulan) || bulan < 1) throw new Error('Tenor harus minimal 1 bulan.');
+  if (pokok <= 0n) throw new Error('Total belanja harus lebih dari 0.');
+  if (angsuran <= 0n) throw new Error('Angsuran per bulan harus lebih dari 0.');
+  if (biaya < 0n) throw new Error('Bunga/admin tidak boleh negatif.');
+
+  const total = pokok + biaya;
+  const finalAmount = total - angsuran * BigInt(bulan - 1);
+  if (finalAmount <= 0n) throw new Error('Angsuran terakhir harus lebih dari 0.');
+
+  const entries = [];
+  let allocated = 0n;
+  for (let sequence = 1; sequence <= bulan; sequence += 1) {
+    const amount = sequence === bulan
+      ? finalAmount
+      : angsuran;
+    if (amount <= 0n) throw new Error('Angsuran terakhir harus lebih dari 0.');
+
+    let principalAmount = sequence === bulan
+      ? pokok - allocated
+      : roundDiv(pokok * amount, total);
+    const left = pokok - allocated;
+    if (principalAmount > left) principalAmount = left;
+    if (principalAmount < 0n) principalAmount = 0n;
+    allocated += principalAmount;
+
+    entries.push({
+      sequence,
+      due_date: addMonthsClamped(startDate, sequence - 1),
+      amount,
+      principal_amount: principalAmount
+    });
+  }
+
+  return { total, fee: total - pokok, entries };
 }
 
 export function projectedCardBalances(cards, transactions, candidate, { replaceId = null } = {}) {
@@ -338,7 +530,8 @@ export function investmentValueSeries(investmentTx, investments, from, to, granu
 
 // `investments` items must already carry their replayed `position` from the caller.
 export function netWorth({
-  cash, investments, debts, debtPayments, receivables, receivablePayments, cardBills = []
+  cash, investments, debts, debtPayments, receivables, receivablePayments,
+  cardBills = [], cardInstallments = 0n
 }) {
   let assetValue = 0n;
   for (const item of investments) {
@@ -348,12 +541,14 @@ export function netWorth({
   const debtTotal = debts.reduce((s, d) => s + debtRemaining(d, debtPayments), 0n);
   const receivableTotal = receivables.reduce((s, r) => s + receivableRemaining(r, receivablePayments), 0n);
   const cardTotal = cardBills.reduce((s, value) => s + (big(value) > 0n ? big(value) : 0n), 0n);
+  const installmentTotal = big(cardInstallments) > 0n ? big(cardInstallments) : 0n;
   return {
     cash: big(cash),
     investments: assetValue,
     debts: debtTotal,
     receivables: receivableTotal,
     cardBills: cardTotal,
-    total: big(cash) + assetValue + receivableTotal - debtTotal - cardTotal
+    cardInstallments: installmentTotal,
+    total: big(cash) + assetValue + receivableTotal - debtTotal - cardTotal - installmentTotal
   };
 }

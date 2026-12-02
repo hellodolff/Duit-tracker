@@ -36,9 +36,7 @@ export function emptyState(name, title, description, action = '') {
 export function signedAmount(tx) {
   const meta = TX_TYPES[tx.type] || { label: tx.type, sign: 0 };
   const amount = formatIDR(tx.amount);
-  if (tx.type === 'transfer' || tx.type === 'card_charge' || tx.type === 'card_refund') {
-    return { text: amount, cls: 'neutral', sign: '' };
-  }
+  if (meta.sign === 0) return { text: amount, cls: 'neutral', sign: '' };
   if (meta.sign > 0) return { text: `+${amount}`, cls: 'in', sign: '+' };
   return { text: `-${amount}`, cls: 'out', sign: '-' };
 }

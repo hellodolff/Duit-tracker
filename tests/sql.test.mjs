@@ -36,10 +36,18 @@ test('migrasi Supabase menyertakan tabel, RLS, dan RPC kartu kredit', () => {
   assert.match(schema, /card_charge/);
   assert.match(schema, /card_refund/);
   assert.match(schema, /card_payment/);
+  assert.match(schema, /card_installment_charge/);
+  assert.match(schema, /card_installment_payment/);
+  assert.match(schema, /create table if not exists public\.card_installments/);
+  assert.match(schema, /create table if not exists public\.card_installment_entries/);
   assert.match(schema, /alter column pocket_id drop not null/);
   assert.match(read('policies.sql'), /public\.credit_cards enable row level security/);
+  assert.match(read('policies.sql'), /public\.card_installments enable row level security/);
   assert.match(functions, /'credit_cards'/);
   assert.match(functions, /'card_payment'/);
+  assert.match(functions, /'card_installments'/);
+  assert.match(functions, /'card_installment_payment'/);
   assert.match(functions, /update public\.%I t set/);
   assert.match(read('fix-permissions.sql'), /'credit_cards'/);
+  assert.match(read('fix-permissions.sql'), /'card_installments'/);
 });

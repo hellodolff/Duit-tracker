@@ -96,7 +96,7 @@ create table if not exists public.transactions (
   type text not null check (type in (
     'income','expense','transfer','debt_disburse','debt_payment',
     'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
-    'card_charge','card_refund','card_payment'
+    'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
   )),
   amount bigint not null check (amount > 0),
   category_id text,
@@ -117,14 +117,58 @@ alter table public.transactions drop constraint if exists transactions_type_chec
 alter table public.transactions add constraint transactions_type_check check (type in (
   'income','expense','transfer','debt_disburse','debt_payment',
   'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
-  'card_charge','card_refund','card_payment'
+  'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
 ));
 alter table public.transactions drop constraint if exists transactions_card_shape_check;
 alter table public.transactions add constraint transactions_card_shape_check check (
   (type in ('card_charge','card_refund') and credit_card_id is not null and pocket_id is null)
-  or (type = 'card_payment' and credit_card_id is not null and pocket_id is not null)
-  or (type not in ('card_charge','card_refund','card_payment') and credit_card_id is null)
+  or (type in ('card_payment') and credit_card_id is not null and pocket_id is not null)
+  or (type = 'card_installment_charge' and credit_card_id is not null and pocket_id is null and ref_id is not null)
+  or (type = 'card_installment_payment' and credit_card_id is not null and pocket_id is not null and ref_id is not null)
+  or (type not in (
+    'income','expense','transfer','debt_disburse','debt_payment',
+    'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
+    'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
+  ) and credit_card_id is null)
 );
+
+-- Cicilan kartu: satu baris induk menyimpan pokok dan skema pembayaran,
+-- satu baris per angsuran menyimpan jadwal dan pembayaran tiap bulan.
+create table if not exists public.card_installments (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  credit_card_id uuid not null references public.credit_cards(id) on delete cascade,
+  name text not null,
+  principal_amount bigint not null check (principal_amount > 0),
+  tenor smallint not null check (tenor between 1 and 120),
+  monthly_amount bigint not null check (monthly_amount > 0),
+  total_amount bigint not null check (total_amount > 0),
+  fee_amount bigint not null default 0 check (fee_amount >= 0),
+  start_date date not null,
+  status text not null default 'active' check (status in ('active','cancelled')),
+  source_transaction_id uuid references public.transactions(id) on delete set null,
+  converted boolean not null default false,
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, name)
+);
+
+create table if not exists public.card_installment_entries (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  installment_id uuid not null references public.card_installments(id) on delete cascade,
+  sequence smallint not null check (sequence >= 1),
+  due_date timestamptz not null,
+  amount bigint not null check (amount > 0),
+  principal_amount bigint not null check (principal_amount >= 0 and principal_amount <= amount),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (installment_id, sequence)
+);
+
+create index if not exists idx_card_installments_card on public.card_installments(credit_card_id);
+create index if not exists idx_card_installment_entries_installment on public.card_installment_entries(installment_id, sequence);
 
 create table if not exists public.debts (
   id uuid primary key default gen_random_uuid(),
@@ -263,7 +307,7 @@ begin
   foreach t in array array[
     'profiles','pockets','categories','credit_cards','transactions','debts','receivables',
     'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers',
-    'savings_goals','goal_allocations'
+    'savings_goals','goal_allocations','card_installments','card_installment_entries'
   ] loop
     execute format('drop trigger if exists trg_updated_at on public.%I', t);
     execute format(

@@ -5,7 +5,8 @@ import {
   receivableRemaining, replayInvestments, investmentMetrics, cashFlow, netWorth,
   investmentValueSeries, goalBalances, availableBalances, allocatedByWallet,
   totalAllocated, goalPct, goalMonthlySuggestion, cardBalances, cardAvailableLimit,
-  totalCardBills, projectedCardBalances
+  cardBillSummary, totalCardBills, projectedCardBalances, installmentSummary,
+  installmentDueTotal, installmentRemainingTotal, installmentState, buildInstallmentSchedule
 } from '../js/finance.js';
 import { UNITS_SCALE } from '../js/config.js';
 
@@ -219,4 +220,78 @@ test('net worth mengurangi tagihan kartu kredit', () => {
   });
   assert.equal(worth.cardBills, 650000n);
   assert.equal(worth.total, 9350000n);
+});
+
+test('jadwal cicilan memakai matematika BIGINT dan jumlah pembayaran pas', () => {
+  const { total, fee, entries } = buildInstallmentSchedule({
+    principal: 1000n, tenor: 3, monthly: 400n, startDate: '2026-01-15T12:00:00Z', fee: 200n
+  });
+  assert.equal(total, 1200n);
+  assert.equal(fee, 200n);
+  assert.deepEqual(entries.map((entry) => entry.amount), [400n, 400n, 400n]);
+  assert.equal(entries.reduce((sum, entry) => sum + entry.principal_amount, 0n), 1000n);
+});
+
+test('jadwal cicilan menarik sisa pembulatan ke angsuran terakhir', () => {
+  const { total, fee, entries } = buildInstallmentSchedule({
+    principal: 1000n, tenor: 3, monthly: 333n, startDate: '2026-01-15T12:00:00Z', fee: 0n
+  });
+  assert.equal(total, 1000n);
+  assert.equal(fee, 0n);
+  assert.deepEqual(entries.map((entry) => entry.amount), [333n, 333n, 334n]);
+  assert.equal(entries.reduce((sum, entry) => sum + entry.amount, 0n), 1000n);
+});
+
+test('status cicilan menghitung sisa, jatuh tempo, dan pembayaran', () => {
+  const installment = {
+    id: 'i1', status: 'active', principal_amount: 1000n, monthly_amount: 400n,
+    total_amount: 1200n, fee_amount: 200n, tenor: 3
+  };
+  const entries = [
+    { id: 'e1', installment_id: 'i1', sequence: 1, due_date: '2026-01-15T12:00:00Z', amount: 400n, principal_amount: 333n },
+    { id: 'e2', installment_id: 'i1', sequence: 2, due_date: '2026-02-15T12:00:00Z', amount: 400n, principal_amount: 333n },
+    { id: 'e3', installment_id: 'i1', sequence: 3, due_date: '2026-03-15T12:00:00Z', amount: 400n, principal_amount: 334n }
+  ];
+  const payments = [{ type: 'card_installment_payment', ref_id: 'e1', amount: 400n }];
+  const state = installmentState(installment, entries, payments, new Date('2026-02-15T12:00:00Z'));
+  assert.equal(state.paidAmount, 400n);
+  assert.equal(state.paidCount, 1);
+  assert.equal(state.remainingAmount, 800n);
+  assert.equal(state.remainingPrincipal, 667n);
+  assert.equal(state.dueAmount, 400n);
+  assert.equal(state.nextDueDate, '2026-02-15T12:00:00Z');
+});
+
+test('limit kartu memakai sisa pokok cicilan dan bukan pokok penuh', () => {
+  const card = { id: 'cc1', name: 'BCA', limit_amount: 2000n };
+  const installment = {
+    id: 'i1', credit_card_id: 'cc1', status: 'active', principal_amount: 1000n,
+    monthly_amount: 400n, total_amount: 1200n, fee_amount: 200n, tenor: 3
+  };
+  const entries = [
+    { id: 'e1', installment_id: 'i1', sequence: 1, due_date: '2026-01-15T12:00:00Z', amount: 400n, principal_amount: 333n },
+    { id: 'e2', installment_id: 'i1', sequence: 2, due_date: '2026-02-15T12:00:00Z', amount: 400n, principal_amount: 333n },
+    { id: 'e3', installment_id: 'i1', sequence: 3, due_date: '2026-03-15T12:00:00Z', amount: 400n, principal_amount: 334n }
+  ];
+  const summary = installmentSummary([installment], entries, []);
+  const cardSummary = cardBillSummary(card, [], summary.byCard.get('cc1'));
+  assert.equal(cardSummary.regular, 0n);
+  assert.equal(cardSummary.remainingPrincipal, 1000n);
+  assert.equal(cardSummary.usedLimit, 1000n);
+  assert.equal(cardAvailableLimit(card, cardSummary.regularPositive, cardSummary.remainingPrincipal), 1000n);
+});
+
+test('net worth mengurangi sisa cicilan kartu dari nilai kas', () => {
+  const worth = netWorth({
+    cash: 1000n,
+    investments: [],
+    debts: [],
+    debtPayments: [],
+    receivables: [],
+    receivablePayments: [],
+    cardBills: [0n],
+    cardInstallments: 800n
+  });
+  assert.equal(worth.cardInstallments, 800n);
+  assert.equal(worth.total, 200n);
 });
