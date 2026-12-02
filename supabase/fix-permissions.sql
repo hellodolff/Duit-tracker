@@ -7,7 +7,7 @@ do $$
 declare t text;
 begin
   foreach t in array array[
-    'profiles','pockets','categories','transactions','debts','receivables',
+    'profiles','pockets','categories','credit_cards','transactions','debts','receivables',
     'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers',
     'savings_goals','goal_allocations'
   ] loop

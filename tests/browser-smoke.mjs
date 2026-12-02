@@ -80,10 +80,10 @@ try {
   log('transfer keeps total cash', 'ok');
 
   await page.waitForSelector('[data-action="money-tab"]');
-  assert.equal(await page.locator('[data-action="money-tab"]').count(), 2);
+  assert.equal(await page.locator('[data-action="money-tab"]').count(), 3);
   assert.equal(await page.locator('#bottom-nav .nav-item').count(), 5);
   assert.equal((await page.locator('#bottom-nav .nav-item').nth(2).innerText()).trim(), 'Uang');
-  log('uang page has wallet and kantong tabs', 'ok');
+  log('uang page has wallet, kantong, and kartu tabs', 'ok');
 
   await page.locator('[data-action="money-tab"][data-tab="goals"]').click();
   await page.locator('[data-action="add-goal"]').first().click();
@@ -110,15 +110,60 @@ try {
   assert.match(await page.locator('[data-goal-id]').first().innerText(), /Rp150\.000/);
   log('tarik dari kantong', 'ok');
 
+  // Kartu kredit: kewajiban, bukan kas.
+  await page.locator('[data-action="money-tab"][data-tab="cards"]').click();
+  await page.locator('[data-action="add-card"]').first().click();
+  await page.locator('#sheet input[name="name"]').fill('BCA Mastercard');
+  await page.locator('#sheet input[name="last4"]').fill('4242');
+  await page.locator('#sheet input[name="amount"]').fill('10000000');
+  await submitSheet();
+  await page.waitForSelector('[data-card-id]');
+  assert.equal((await page.locator('[data-testid="total-card-bill"]').innerText()).trim(), 'Rp0');
+  log('create credit card', 'ok');
+
+  await page.locator('[data-card-id]').first().click();
+  await page.locator('#sheet [data-action="card-charge"]').click();
+  await fillMoney('300000');
+  await submitSheet();
+  assert.equal((await page.locator('[data-testid="total-cash"]').innerText()).trim(), 'Rp750.000');
+  assert.equal((await page.locator('[data-testid="total-card-bill"]').innerText()).trim(), 'Rp300.000');
+  log('card charge adds bill without changing cash', 'ok');
+
+  await page.locator('[data-card-id]').first().click();
+  await page.locator('#sheet [data-action="card-refund"]').click();
+  await fillMoney('50000');
+  await submitSheet();
+  assert.equal((await page.locator('[data-testid="total-card-bill"]').innerText()).trim(), 'Rp250.000');
+  log('card refund reduces bill', 'ok');
+
+  await page.locator('[data-card-id]').first().click();
+  await page.locator('#sheet [data-action="card-pay"]').click();
+  await fillMoney('100000');
+  await submitSheet();
+  assert.equal((await page.locator('[data-testid="total-cash"]').innerText()).trim(), 'Rp650.000');
+  assert.equal((await page.locator('[data-testid="total-card-bill"]').innerText()).trim(), 'Rp150.000');
+  assert.match(await page.locator('[data-card-id]').first().innerText(), /Rp9\.850\.000/);
+  log('card payment reduces cash and bill', 'ok');
+
   await page.locator('[data-nav="home"]').click();
+  const navBefore = await page.locator('#bottom-nav').boundingBox();
+  const isScrollable = await page.locator('.page').evaluate((el) => el.scrollHeight > el.clientHeight + 10);
+  assert.equal(isScrollable, true);
+  await page.locator('.page').evaluate((el) => el.scrollTo(0, 400));
+  await page.waitForTimeout(150);
+  const navAfter = await page.locator('#bottom-nav').boundingBox();
+  assert.equal(Math.round(navAfter.y), Math.round(navBefore.y));
+  log('bottom nav stays fixed while content scrolls', 'ok');
+
   await page.locator('[data-action="home-tab"][data-tab="analytics"]').click();
   await page.waitForSelector('#cashflow-chart');
   assert.equal(await page.locator('#cashflow-chart').count(), 1);
-  log('analytics charts', 'ok');
+  assert.match(await page.locator('.hero-amount').innerText(), /Rp500\.000/);
+  log('analytics charts and card liability in net worth', 'ok');
 
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForSelector('.hero-amount');
-  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp750.000');
+  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp650.000');
   log('persistence after reload', 'ok');
 
   await page.locator('[data-nav="profile"]').click();

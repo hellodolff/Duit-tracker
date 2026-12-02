@@ -15,6 +15,7 @@ function cashDelta(tx) {
     case 'debt_payment':
     case 'receivable_disburse':
     case 'invest_buy':
+    case 'card_payment':
       return { [tx.pocket_id]: -amount };
     case 'transfer':
       return { [tx.pocket_id]: -amount, [tx.to_pocket_id]: amount };
@@ -104,6 +105,38 @@ export function goalBalances(goals, allocations) {
 
 export function totalGoalTarget(goals) {
   return goals.reduce((sum, goal) => sum + big(goal.target_amount), 0n);
+}
+
+// Tagihan kartu = belanja - refund - pembayaran. Belanja kartu tidak menyentuh kas.
+export function cardBalances(cards, transactions) {
+  const balances = new Map(cards.map((card) => [card.id, 0n]));
+  for (const tx of sortedTransactions(transactions)) {
+    const cardId = tx.credit_card_id;
+    if (!cardId) continue;
+    let delta = 0n;
+    if (tx.type === 'card_charge') delta = big(tx.amount);
+    else if (tx.type === 'card_refund' || tx.type === 'card_payment') delta = -big(tx.amount);
+    if (delta === 0n) continue;
+    balances.set(cardId, (balances.get(cardId) || 0n) + delta);
+  }
+  return balances;
+}
+
+export function cardAvailableLimit(card, balance) {
+  const limit = big(card.limit_amount);
+  const left = limit - big(balance);
+  if (left <= 0n) return 0n;
+  return left > limit ? limit : left;
+}
+
+export function totalCardBills(balances) {
+  return [...balances.values()].reduce((sum, value) => sum + (big(value) > 0n ? big(value) : 0n), 0n);
+}
+
+export function projectedCardBalances(cards, transactions, candidate, { replaceId = null } = {}) {
+  const rows = transactions.filter((t) => t.id !== replaceId);
+  rows.push(candidate);
+  return cardBalances(cards, rows);
 }
 
 export function goalPct(balance, target) {
@@ -304,7 +337,9 @@ export function investmentValueSeries(investmentTx, investments, from, to, granu
 }
 
 // `investments` items must already carry their replayed `position` from the caller.
-export function netWorth({ cash, investments, debts, debtPayments, receivables, receivablePayments }) {
+export function netWorth({
+  cash, investments, debts, debtPayments, receivables, receivablePayments, cardBills = []
+}) {
   let assetValue = 0n;
   for (const item of investments) {
     const position = item.position;
@@ -312,11 +347,13 @@ export function netWorth({ cash, investments, debts, debtPayments, receivables, 
   }
   const debtTotal = debts.reduce((s, d) => s + debtRemaining(d, debtPayments), 0n);
   const receivableTotal = receivables.reduce((s, r) => s + receivableRemaining(r, receivablePayments), 0n);
+  const cardTotal = cardBills.reduce((s, value) => s + (big(value) > 0n ? big(value) : 0n), 0n);
   return {
     cash: big(cash),
     investments: assetValue,
     debts: debtTotal,
     receivables: receivableTotal,
-    total: big(cash) + assetValue + receivableTotal - debtTotal
+    cardBills: cardTotal,
+    total: big(cash) + assetValue + receivableTotal - debtTotal - cardTotal
   };
 }

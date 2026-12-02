@@ -6,7 +6,7 @@ begin
      set balance = coalesce((
            select sum(case
              when t.type in ('income','debt_disburse','receivable_payment','invest_sell') then t.amount
-             when t.type in ('expense','debt_payment','receivable_disburse','invest_buy') then -t.amount
+             when t.type in ('expense','debt_payment','receivable_disburse','invest_buy','card_payment') then -t.amount
              when t.type = 'transfer' and t.to_pocket_id = p.id then t.amount
              when t.type = 'transfer' and t.pocket_id = p.id then -t.amount
              else 0
@@ -41,8 +41,10 @@ declare
   v_rows jsonb;
   v_row jsonb;
   v_id uuid;
+  v_cols text;
+  v_updated integer;
   allowed text[] := array[
-    'pockets','categories','transactions','debts','receivables',
+    'pockets','categories','credit_cards','transactions','debts','receivables',
     'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers',
     'savings_goals','goal_allocations'
   ];
@@ -73,6 +75,22 @@ begin
     if not (v_table = any(allowed)) then
       raise exception 'Tabel tidak diizinkan: %', v_table;
     end if;
+
+    -- Jangan hapus-lalu-insert baris induk (wallet, kartu, investasi, kantong).
+    -- Tabel anak memakai foreign key, sehingga pola itu bisa gagal atau
+    -- menghapus data anak lewat cascade. Upsert menjaga id dan relasi tetap utuh.
+    select string_agg(format('%I', attname), ', ' order by attnum)
+      into v_cols
+      from pg_attribute
+     where attrelid = format('public.%I', v_table)::regclass
+       and attnum > 0
+       and not attisdropped
+       and attname <> 'id';
+
+    if v_cols is null then
+      raise exception 'Tabel tidak memiliki kolom yang bisa diperbarui: %', v_table;
+    end if;
+
     for v_row in
       select value
         from jsonb_array_elements(v_rows)
@@ -81,11 +99,17 @@ begin
         raise exception 'Data bukan milik pengguna ini.';
       end if;
       v_id := (v_row->>'id')::uuid;
-      execute format('delete from public.%I where id = $1 and user_id = auth.uid()', v_table) using v_id;
       execute format(
-        'insert into public.%I select * from jsonb_populate_record(null::public.%I, $1)',
-        v_table, v_table
-      ) using v_row;
+        'update public.%I t set (%s) = (select %s from jsonb_populate_record(null::public.%I, $1)) where t.id = $2 and t.user_id = auth.uid()',
+        v_table, v_cols, v_cols, v_table
+      ) using v_row, v_id;
+      get diagnostics v_updated = row_count;
+      if v_updated = 0 then
+        execute format(
+          'insert into public.%I select * from jsonb_populate_record(null::public.%I, $1)',
+          v_table, v_table
+        ) using v_row;
+      end if;
     end loop;
   end loop;
 

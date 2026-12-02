@@ -4,7 +4,8 @@ import {
   computePocketBalances, projectedBalances, totalCash, debtRemaining,
   receivableRemaining, replayInvestments, investmentMetrics, cashFlow, netWorth,
   investmentValueSeries, goalBalances, availableBalances, allocatedByWallet,
-  totalAllocated, goalPct, goalMonthlySuggestion
+  totalAllocated, goalPct, goalMonthlySuggestion, cardBalances, cardAvailableLimit,
+  totalCardBills, projectedCardBalances
 } from '../js/finance.js';
 import { UNITS_SCALE } from '../js/config.js';
 
@@ -172,4 +173,50 @@ test('net worth = kas + investasi + piutang - utang', () => {
     receivablePayments: []
   });
   assert.equal(worth.total, 8002000n);
+});
+
+test('kartu kredit: belanja tidak mengubah kas, bayar tagihan mengurangi kas', () => {
+  const cards = [{ id: 'cc1', name: 'BCA', limit_amount: 10000000n }];
+  const rows = [
+    tx('t1', 'income', 5000000, 'cash'),
+    tx('t2', 'card_charge', 1250000, null, { credit_card_id: 'cc1' }),
+    tx('t3', 'card_refund', 100000, null, { credit_card_id: 'cc1' }),
+    tx('t4', 'card_payment', 500000, 'cash', { credit_card_id: 'cc1' })
+  ];
+  const balances = computePocketBalances(pockets, rows);
+  assert.equal(balances.get('cash'), 4500000n);
+  const bill = cardBalances(cards, rows).get('cc1');
+  assert.equal(bill, 650000n);
+  assert.equal(totalCardBills(cardBalances(cards, rows)), 650000n);
+  assert.equal(cardAvailableLimit(cards[0], bill), 9350000n);
+  assert.equal(cardAvailableLimit(cards[0], -500000n), 10000000n);
+  assert.equal(totalCash(balances), 4500000n);
+});
+
+test('validasi kartu memakai tagihan proyeksi dan BIGINT', () => {
+  const cards = [{ id: 'cc1', name: 'BCA', limit_amount: 1000000n }];
+  const rows = [tx('t1', 'card_charge', 900000, null, { credit_card_id: 'cc1' })];
+  const payment = tx('t2', 'card_payment', 900000, 'cash', { credit_card_id: 'cc1' });
+  const next = projectedCardBalances(cards, rows, payment).get('cc1');
+  assert.equal(next, 0n);
+  const refund = tx('t3', 'card_refund', 1000000, null, { credit_card_id: 'cc1' });
+  assert.equal(projectedCardBalances(cards, rows, refund).get('cc1'), -100000n);
+});
+
+test('net worth mengurangi tagihan kartu kredit', () => {
+  const balances = computePocketBalances(pockets, [tx('t1', 'income', 10000000, 'cash')]);
+  const cards = [{ id: 'cc1', name: 'BCA', limit_amount: 10000000n }];
+  const rows = [tx('t2', 'card_charge', 650000, null, { credit_card_id: 'cc1' })];
+  const bills = cardBalances(cards, rows);
+  const worth = netWorth({
+    cash: totalCash(balances),
+    investments: [],
+    debts: [],
+    debtPayments: [],
+    receivables: [],
+    receivablePayments: [],
+    cardBills: [...bills.values()]
+  });
+  assert.equal(worth.cardBills, 650000n);
+  assert.equal(worth.total, 9350000n);
 });

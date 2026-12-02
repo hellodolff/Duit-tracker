@@ -4,7 +4,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY, MODE } from './config.js';
 import { uuid } from './utils.js';
 
 const DB_NAME = 'ruang-uang';
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 const request = (req) => new Promise((resolve, reject) => {
   req.onsuccess = () => resolve(req.result);
@@ -19,7 +19,7 @@ const txDone = (tx) => new Promise((resolve, reject) => {
 
 function normalizeRow(table, row) {
   if (!row) return row;
-  const moneyFields = new Set(['amount', 'principal', 'target_amount', 'balance', 'price', 'current_price', 'avg_cost', 'realized_pl']);
+  const moneyFields = new Set(['amount', 'principal', 'target_amount', 'balance', 'price', 'current_price', 'avg_cost', 'realized_pl', 'limit_amount']);
   const result = { ...row };
   for (const key of Object.keys(result)) {
     if (moneyFields.has(key) && result[key] !== null && result[key] !== undefined && typeof result[key] !== 'bigint') {
@@ -112,6 +112,7 @@ export function createLocalDB() {
             if (!store.indexNames.contains('email') && name === 'profiles') store.createIndex('email', 'email', { unique: false });
             if (!store.indexNames.contains('goal_id') && name === 'goal_allocations') store.createIndex('goal_id', 'goal_id');
             if (!store.indexNames.contains('wallet_id') && name === 'goal_allocations') store.createIndex('wallet_id', 'wallet_id');
+            if (!store.indexNames.contains('credit_card_id') && name === 'transactions') store.createIndex('credit_card_id', 'credit_card_id');
           }
           if (event.oldVersion < 2) migrateLegacyTargets(tx);
         };

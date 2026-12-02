@@ -16,7 +16,8 @@ const TYPE_FILTERS = [
   { id: 'transfer', label: 'Transfer' },
   { id: 'debt', label: 'Utang' },
   { id: 'receivable', label: 'Piutang' },
-  { id: 'invest', label: 'Investasi' }
+  { id: 'invest', label: 'Investasi' },
+  { id: 'card', label: 'Kartu' }
 ];
 
 function matchesType(tx, filter) {
@@ -24,6 +25,7 @@ function matchesType(tx, filter) {
   if (filter === 'debt') return tx.type.startsWith('debt_');
   if (filter === 'receivable') return tx.type.startsWith('receivable_');
   if (filter === 'invest') return tx.type.startsWith('invest_');
+  if (filter === 'card') return tx.type.startsWith('card_');
   return tx.type === filter;
 }
 
@@ -40,7 +42,8 @@ function filtered() {
     if (needle) {
       const meta = TX_TYPES[tx.type]?.label || '';
       const pocket = S().pockets.find((p) => p.id === tx.pocket_id)?.name || '';
-      const hay = `${meta} ${tx.note || ''} ${pocket} ${formatIDR(tx.amount)}`.toLowerCase();
+      const card = S().creditCards.find((c) => c.id === tx.credit_card_id)?.name || '';
+      const hay = `${meta} ${tx.note || ''} ${pocket} ${card} ${formatIDR(tx.amount)}`.toLowerCase();
       if (!hay.includes(needle)) return false;
     }
     return true;

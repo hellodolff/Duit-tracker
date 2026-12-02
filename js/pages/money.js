@@ -1,16 +1,18 @@
 import { appCtx, header, sectionHead, emptyState, iconBox } from '../ui.js';
 import {
   computePocketBalances, totalCash, allocatedByWallet, availableBalances,
-  goalBalances, totalGoalTarget, goalPct, goalMonthlySuggestion
+  goalBalances, totalGoalTarget, goalPct, goalMonthlySuggestion,
+  cardBalances, cardAvailableLimit, totalCardBills
 } from '../finance.js';
 import { formatIDR, formatDate, escapeHtml, icon } from '../utils.js';
-import { openPocketDetail, openGoalDetail } from '../forms.js';
+import { openPocketDetail, openGoalDetail, openCardDetail } from '../forms.js';
 
 const S = () => appCtx.state;
 
 function moneySnapshot() {
   const ledger = computePocketBalances(S().pockets, S().transactions);
   const balances = goalBalances(S().goals, S().goalAllocations);
+  const cards = cardBalances(S().creditCards, S().transactions);
   return {
     ledger,
     cash: totalCash(ledger),
@@ -18,7 +20,10 @@ function moneySnapshot() {
     allocated: allocatedByWallet(S().goalAllocations),
     goals: balances,
     goalTotal: [...balances.values()].reduce((sum, value) => sum + value, 0n),
-    targetTotal: totalGoalTarget(S().goals)
+    targetTotal: totalGoalTarget(S().goals),
+    cards,
+    cardBills: totalCardBills(cards),
+    cardLimits: S().creditCards.reduce((sum, card) => sum + cardAvailableLimit(card, cards.get(card.id) || 0n), 0n)
   };
 }
 
@@ -26,6 +31,7 @@ function tabsHtml() {
   return `<div class="segmented" role="tablist" aria-label="Uang">
     <button class="${S().moneyTab === 'wallet' ? 'active' : ''}" data-action="money-tab" data-tab="wallet" role="tab" aria-selected="${S().moneyTab === 'wallet'}">Wallet</button>
     <button class="${S().moneyTab === 'goals' ? 'active' : ''}" data-action="money-tab" data-tab="goals" role="tab" aria-selected="${S().moneyTab === 'goals'}">Kantong</button>
+    <button class="${S().moneyTab === 'cards' ? 'active' : ''}" data-action="money-tab" data-tab="cards" role="tab" aria-selected="${S().moneyTab === 'cards'}">Kartu</button>
   </div>`;
 }
 
@@ -97,12 +103,47 @@ function goalHtml(snapshot) {
     </div>`;
 }
 
+function cardHtml(snapshot) {
+  const tiles = S().creditCards.map((card) => {
+    const bill = snapshot.cards.get(card.id) || 0n;
+    const available = cardAvailableLimit(card, bill);
+    const last4 = card.last4 ? ` ···· ${escapeHtml(card.last4)}` : '';
+    return `<div class="credit-card clickable" data-card-id="${card.id}" role="button" tabindex="0" style="background:linear-gradient(135deg,${escapeHtml(card.color)},#0F172A)">
+      <div class="cc-top">
+        <div class="cc-name">${escapeHtml(card.name)}${last4}</div>
+        ${icon(card.icon || 'credit-card')}
+      </div>
+      <div class="cc-bill-label">Tagihan berjalan</div>
+      <div class="cc-bill">${formatIDR(bill)}</div>
+      <div class="cc-foot"><span>Limit tersedia ${formatIDR(available)}</span><span>${card.due_day ? `Jatuh tempo tgl ${card.due_day}` : 'Tanpa jatuh tempo'}</span></div>
+    </div>`;
+  }).join('');
+
+  return `
+    <div class="stat-grid">
+      <div class="stat-card"><div class="stat-label">${icon('credit-card')} Total tagihan</div><div class="stat-value" data-testid="total-card-bill">${formatIDR(snapshot.cardBills)}</div></div>
+      <div class="stat-card"><div class="stat-label">${icon('circle-check-big')} Limit tersedia</div><div class="stat-value">${formatIDR(snapshot.cardLimits)}</div></div>
+      <div class="stat-card"><div class="stat-label">${icon('layers-3')} Jumlah kartu</div><div class="stat-value">${S().creditCards.length}</div></div>
+      <div class="stat-card"><div class="stat-label">${icon('wallet')} Total kas</div><div class="stat-value" data-testid="total-cash">${formatIDR(snapshot.cash)}</div></div>
+    </div>
+    ${sectionHead('Kartu kredit', `<button class="section-link" data-action="add-card">${icon('plus')} Tambah</button>`)}
+    ${S().creditCards.length ? tiles
+      : emptyState('credit-card', 'Belum ada kartu kredit', 'Kartu kredit mencatat kewajiban belanja. Saldo wallet baru berkurang saat tagihan dibayar.', `<button class="btn btn-primary" data-action="add-card">${icon('plus')} Tambah kartu pertama</button>`)}
+    <div class="card card-pad" style="margin-top:12px">
+      <div class="row-sub">Belanja kartu tidak mengubah total kas. Saat tagihan dibayar dari wallet, kas berkurang dan tagihan ikut turun.</div>
+    </div>
+    <div class="form-actions" style="margin-top:16px">
+      <button class="btn btn-primary" data-action="add-card">${icon('plus')} Kartu baru</button>
+      <button class="btn btn-outline" data-action="money-tab" data-tab="wallet">${icon('wallet')} Lihat wallet</button>
+    </div>`;
+}
+
 export function renderMoney() {
   const snapshot = moneySnapshot();
   return `
-    ${header('Uang', `${S().pockets.length} wallet · ${S().goals.length} kantong`)}
+    ${header('Uang', `${S().pockets.length} wallet · ${S().goals.length} kantong · ${S().creditCards.length} kartu`)}
     ${tabsHtml()}
-    ${S().moneyTab === 'goals' ? goalHtml(snapshot) : walletHtml(snapshot)}`;
+    ${S().moneyTab === 'goals' ? goalHtml(snapshot) : S().moneyTab === 'cards' ? cardHtml(snapshot) : walletHtml(snapshot)}`;
 }
 
 export function mountMoney() {
@@ -111,5 +152,8 @@ export function mountMoney() {
   });
   document.querySelectorAll('[data-goal-id]').forEach((el) => {
     el.onclick = () => openGoalDetail(el.dataset.goalId);
+  });
+  document.querySelectorAll('[data-card-id]').forEach((el) => {
+    el.onclick = () => openCardDetail(el.dataset.cardId);
   });
 }

@@ -41,9 +41,14 @@
 
 * { box-sizing: border-box; }
 
-html, body { margin: 0; padding: 0; -webkit-text-size-adjust: 100%; }
+html {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  -webkit-text-size-adjust: 100%; overscroll-behavior-y: none;
+}
 
 body {
+  margin: 0; padding: 0; height: 100dvh; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center;
   background: var(--bg);
   color: var(--ink);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
@@ -51,7 +56,7 @@ body {
   line-height: 1.45;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
-  overscroll-behavior-y: none;
+  -webkit-text-size-adjust: 100%; overscroll-behavior-y: none;
 }
 
 body.sheet-open { overflow: hidden; }
@@ -65,13 +70,26 @@ svg { display: block; }
 .app-root {
   width: 100%;
   max-width: 520px;
-  min-height: 100dvh;
+  flex: 1 1 auto;
+  min-height: 0;
   margin: 0 auto;
   background: var(--bg);
   position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
-.page { padding: calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 112px); }
+/* Konten yang scroll, bukan body. Ini yang membuat nav bawah tetap terkunci
+   walau viewport Safari/iOS berubah saat address bar disembunyikan. */
+.page {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: calc(env(safe-area-inset-top) + 16px) 16px 96px;
+}
 .page-auth { padding-top: calc(env(safe-area-inset-top) + 40px); }
 
 .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
@@ -92,8 +110,8 @@ svg { display: block; }
 }
 .hero-label { font-size: 12px; opacity: .75; letter-spacing: .3px; }
 .hero-amount { font-size: 32px; font-weight: 700; letter-spacing: -1px; margin-top: 4px; font-variant-numeric: tabular-nums; }
-.hero-foot { display: flex; gap: 18px; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.2); }
-.hero-foot div { flex: 1; }
+.hero-foot { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.2); }
+.hero-foot div { flex: 1 1 54px; min-width: 54px; }
 .hero-foot span { display: block; font-size: 11px; opacity: .75; }
 .hero-foot strong { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
@@ -206,12 +224,26 @@ svg { display: block; }
 .icon-btn svg { width: 20px; height: 20px; }
 .icon-btn.plain { background: transparent; }
 
+.credit-card {
+  border-radius: 18px; padding: 16px; color: #fff; margin-bottom: 12px;
+  box-shadow: 0 10px 22px rgba(15, 23, 42, .18); overflow: hidden;
+}
+.credit-card:last-child { margin-bottom: 0; }
+.credit-card .cc-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.credit-card .cc-name { font-size: 13px; font-weight: 700; letter-spacing: .2px; }
+.credit-card .cc-top svg { width: 22px; height: 22px; opacity: .9; }
+.credit-card .cc-bill-label { font-size: 10px; opacity: .75; margin-top: 16px; text-transform: uppercase; letter-spacing: .4px; }
+.credit-card .cc-bill { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
+.credit-card .cc-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 10px; opacity: .85; margin-top: 12px; }
+
 .bottom-nav {
-  position: fixed; z-index: 40; bottom: 0; left: 50%; transform: translateX(-50%);
-  width: 100%; max-width: 520px; display: grid; grid-template-columns: repeat(5, 1fr);
+  position: relative; z-index: 40; flex: 0 0 auto;
+  width: 100%; max-width: 520px; margin: 0 auto;
+  display: grid; grid-template-columns: repeat(5, 1fr);
   background: var(--surface); border-top: 1px solid var(--border);
   padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
 }
+.bottom-nav[hidden], .fab[hidden] { display: none !important; }
 .nav-item { min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted); font-size: 10px; font-weight: 600; border-radius: 10px; }
 .nav-item svg { width: 21px; height: 21px; }
 .nav-item.active { color: var(--primary); }

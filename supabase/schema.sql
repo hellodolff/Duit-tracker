@@ -72,22 +72,58 @@ create table if not exists public.categories (
   updated_at timestamptz not null default now()
 );
 
+-- Kartu kredit adalah kewajiban, bukan dompet. Belanja kartu tidak mengubah kas;
+-- kas baru berkurang saat tagihan kartu dibayar dari wallet.
+create table if not exists public.credit_cards (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  name text not null,
+  issuer text not null default '',
+  last4 text check (last4 is null or last4 = '' or last4 ~ '^[0-9]{4}$'),
+  limit_amount bigint not null check (limit_amount > 0),
+  statement_day smallint check (statement_day between 1 and 28),
+  due_day smallint check (due_day between 1 and 28),
+  color text not null default '#1E3A8A',
+  icon text not null default 'credit-card',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, name)
+);
+
 create table if not exists public.transactions (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   type text not null check (type in (
     'income','expense','transfer','debt_disburse','debt_payment',
-    'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price'
+    'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
+    'card_charge','card_refund','card_payment'
   )),
   amount bigint not null check (amount > 0),
   category_id text,
-  pocket_id uuid not null references public.pockets(id) on delete restrict,
+  pocket_id uuid references public.pockets(id) on delete restrict,
   to_pocket_id uuid references public.pockets(id) on delete restrict,
+  credit_card_id uuid references public.credit_cards(id) on delete restrict,
   date timestamptz not null default now(),
   note text,
   ref_id uuid,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
+);
+
+-- Migrasi database yang sudah terpasang sebelum fitur kartu kredit.
+alter table public.transactions add column if not exists credit_card_id uuid references public.credit_cards(id) on delete restrict;
+alter table public.transactions alter column pocket_id drop not null;
+alter table public.transactions drop constraint if exists transactions_type_check;
+alter table public.transactions add constraint transactions_type_check check (type in (
+  'income','expense','transfer','debt_disburse','debt_payment',
+  'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
+  'card_charge','card_refund','card_payment'
+));
+alter table public.transactions drop constraint if exists transactions_card_shape_check;
+alter table public.transactions add constraint transactions_card_shape_check check (
+  (type in ('card_charge','card_refund') and credit_card_id is not null and pocket_id is null)
+  or (type = 'card_payment' and credit_card_id is not null and pocket_id is not null)
+  or (type not in ('card_charge','card_refund','card_payment') and credit_card_id is null)
 );
 
 create table if not exists public.debts (
@@ -182,9 +218,11 @@ create index if not exists idx_savings_goals_user on public.savings_goals(user_i
 create index if not exists idx_goal_allocations_goal on public.goal_allocations(goal_id, date desc);
 create index if not exists idx_goal_allocations_wallet on public.goal_allocations(wallet_id);
 create index if not exists idx_categories_user on public.categories(user_id);
+create index if not exists idx_credit_cards_user on public.credit_cards(user_id);
 create index if not exists idx_transactions_user_date on public.transactions(user_id, date desc);
 create index if not exists idx_transactions_user_type on public.transactions(user_id, type);
 create index if not exists idx_transactions_pocket on public.transactions(pocket_id);
+create index if not exists idx_transactions_card on public.transactions(credit_card_id);
 create index if not exists idx_transactions_ref on public.transactions(ref_id);
 create index if not exists idx_debts_user on public.debts(user_id);
 create index if not exists idx_receivables_user on public.receivables(user_id);
@@ -223,7 +261,7 @@ do $$
 declare t text;
 begin
   foreach t in array array[
-    'profiles','pockets','categories','transactions','debts','receivables',
+    'profiles','pockets','categories','credit_cards','transactions','debts','receivables',
     'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers',
     'savings_goals','goal_allocations'
   ] loop

@@ -16,7 +16,10 @@ page.on('console', (msg) => { if (msg.type() === 'error') errors.push(`console: 
 page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
 
 const log = (label, value = 'ok') => console.log(`${label}: ${value}`);
-const cash = async () => (await page.locator('.hero-amount').innerText()).trim();
+const cash = async () => {
+  await page.waitForFunction(() => document.querySelector('[data-nav="home"]')?.classList.contains('active'));
+  return (await page.locator('.hero-amount').innerText()).trim();
+};
 
 async function submitSheet() {
   await page.locator('#sheet button[type="submit"]').click();

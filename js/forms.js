@@ -1,7 +1,8 @@
 import { db } from './db.js';
 import { appCtx, iconBox, signedAmount } from './ui.js';
 import {
-  INCOME_CATEGORIES, EXPENSE_CATEGORIES, TX_TYPES, POCKET_COLORS, WALLET_ICONS, GOAL_COLORS, GOAL_ICONS
+  INCOME_CATEGORIES, EXPENSE_CATEGORIES, TX_TYPES, POCKET_COLORS, WALLET_ICONS,
+  GOAL_COLORS, GOAL_ICONS, CARD_COLORS, CARD_ICONS
 } from './constants.js';
 import {
   uuid, nowISO, escapeHtml, icon, formatIDR, parseRupiah, formatDate, dayLabel,
@@ -9,7 +10,8 @@ import {
 } from './utils.js';
 import {
   projectedBalances, debtRemaining, receivableRemaining, computePocketBalances,
-  availableBalances, allocatedByWallet, goalBalances, goalPct, goalMonthlySuggestion
+  availableBalances, allocatedByWallet, goalBalances, goalPct, goalMonthlySuggestion,
+  cardBalances, cardAvailableLimit
 } from './finance.js';
 
 const S = () => appCtx.state;
@@ -39,6 +41,13 @@ function pocketOptions(selected = '', includePlaceholder = true) {
   return `<select class="select" name="pocket_id" id="pocket_id">
     ${includePlaceholder ? '<option value="">Pilih wallet</option>' : ''}
     ${S().pockets.map((p) => `<option value="${p.id}" ${p.id === selected ? 'selected' : ''}>${escapeHtml(p.name)} · tersedia ${formatIDR(available.get(p.id) || 0n)}</option>`).join('')}
+  </select>`;
+}
+
+function cardOptions(selected = '') {
+  const balances = cardBalances(S().creditCards, S().transactions);
+  return `<select class="select" name="credit_card_id" id="credit_card_id">
+    ${S().creditCards.map((c) => `<option value="${c.id}" ${c.id === selected ? 'selected' : ''}>${escapeHtml(c.name)}${c.last4 ? ` ···· ${escapeHtml(c.last4)}` : ''} · tagihan ${formatIDR(balances.get(c.id) || 0n)}</option>`).join('')}
   </select>`;
 }
 
@@ -629,8 +638,12 @@ export function openTransactionDetail(txId) {
   const meta = TX_TYPES[tx.type] || { label: tx.type, icon: 'receipt' };
   const from = S().pockets.find((p) => p.id === tx.pocket_id);
   const to = S().pockets.find((p) => p.id === tx.to_pocket_id);
+  const card = S().creditCards.find((c) => c.id === tx.credit_card_id);
   const amount = signedAmount(tx);
-  const canEdit = ['income', 'expense', 'transfer', 'debt_disburse', 'debt_payment', 'receivable_disburse', 'receivable_payment'].includes(tx.type);
+  const canEdit = [
+    'income', 'expense', 'transfer', 'debt_disburse', 'debt_payment',
+    'receivable_disburse', 'receivable_payment', 'card_charge', 'card_refund', 'card_payment'
+  ].includes(tx.type);
   const html = `
     ${sheetHead(meta.label, formatDate(tx.date, user().date_format))}
     <div class="card card-pad center" style="margin-bottom:16px">
@@ -638,8 +651,9 @@ export function openTransactionDetail(txId) {
       <div class="row-sub mt-8">${escapeHtml(tx.note || 'Tanpa catatan')}</div>
     </div>
     <div class="card">
-      <div class="list-row"><div class="row-main"><div class="row-sub">Wallet ${tx.to_pocket_id ? 'sumber' : ''}</div><div class="row-title">${escapeHtml(from?.name || '—')}</div></div></div>
+      ${from ? `<div class="list-row"><div class="row-main"><div class="row-sub">Wallet ${tx.to_pocket_id ? 'sumber' : ''}</div><div class="row-title">${escapeHtml(from.name)}</div></div></div>` : ''}
       ${to ? `<div class="list-row"><div class="row-main"><div class="row-sub">Wallet tujuan</div><div class="row-title">${escapeHtml(to.name)}</div></div></div>` : ''}
+      ${card ? `<div class="list-row"><div class="row-main"><div class="row-sub">Kartu</div><div class="row-title">${escapeHtml(card.name)}${card.last4 ? ` ···· ${escapeHtml(card.last4)}` : ''}</div></div></div>` : ''}
       <div class="list-row"><div class="row-main"><div class="row-sub">Jenis</div><div class="row-title">${escapeHtml(meta.label)}</div></div></div>
       <div class="list-row"><div class="row-main"><div class="row-sub">Dicatat</div><div class="row-title">${formatDate(tx.created_at, user().date_format)}</div></div></div>
     </div>
@@ -678,6 +692,12 @@ function editTransaction(tx) {
   if (tx.type === 'receivable_payment') {
     const payment = S().receivablePayments.find((p) => p.id === tx.ref_id);
     return payment ? openReceivablePaymentForm(payment.receivable_id, payment.id) : null;
+  }
+  if (tx.type === 'card_charge' || tx.type === 'card_refund') {
+    return openCardChargeForm(tx.credit_card_id, tx.id, tx.type);
+  }
+  if (tx.type === 'card_payment') {
+    return openCardPaymentForm(tx.credit_card_id, tx.id);
   }
   return null;
 }
@@ -824,13 +844,14 @@ function sectionTitleHtml(title) {
 
 export function transactionRow(tx, { showBalance = false } = {}) {
   const meta = TX_TYPES[tx.type] || { label: tx.type, icon: 'receipt', tone: '' };
+  const card = S().creditCards.find((c) => c.id === tx.credit_card_id);
   const amount = signedAmount(tx);
   return `
     <div class="list-row clickable" data-tx-id="${tx.id}" role="button" tabindex="0">
       ${iconBox(meta.icon, meta.tone)}
       <div class="row-main">
         <div class="row-title">${escapeHtml(tx.note || meta.label)}</div>
-        <div class="row-sub">${escapeHtml(meta.label)} · ${dayLabel(tx.date)}</div>
+        <div class="row-sub">${escapeHtml(meta.label)}${card ? ` · ${escapeHtml(card.name)}` : ''} · ${dayLabel(tx.date)}</div>
       </div>
       <div class="row-end"><div class="row-amount ${amount.cls}">${amount.text}</div>
       ${showBalance ? '<div class="row-sub">Saldo</div>' : ''}</div>
@@ -926,6 +947,263 @@ export function openReceivableDetail(receivableId) {
         await done('Piutang dihapus.');
       };
       content.querySelectorAll('[data-edit-payment]').forEach((b) => b.onclick = () => openReceivablePaymentForm(item.id, b.dataset.editPayment));
+    }
+  });
+}
+
+export function openCardForm(cardId = null) {
+  const card = cardId ? S().creditCards.find((c) => c.id === cardId) : null;
+  const html = `
+    ${sheetHead(card ? 'Ubah kartu kredit' : 'Tambah kartu kredit', 'Kartu kredit adalah kewajiban, bukan saldo kas.')}
+    <form>
+      ${field('Nama kartu', `<input class="input" name="name" maxlength="40" required value="${escapeHtml(card?.name || '')}" placeholder="Contoh: BCA Mastercard">`)}
+      <div class="field-row">
+        ${field('Penerbit', `<input class="input" name="issuer" maxlength="30" value="${escapeHtml(card?.issuer || '')}" placeholder="BCA">`)}
+        ${field('4 digit terakhir', `<input class="input" name="last4" inputmode="numeric" maxlength="4" value="${escapeHtml(card?.last4 || '')}" placeholder="4242">`)}
+      </div>
+      ${field('Limit kartu (Rp)', moneyInput(card?.limit_amount || ''))}
+      <div class="field-row">
+        ${field('Tanggal cetak tagihan', `<input class="input" name="statement_day" type="number" min="1" max="28" value="${card?.statement_day || ''}" placeholder="1-28">`)}
+        ${field('Tanggal jatuh tempo', `<input class="input" name="due_day" type="number" min="1" max="28" value="${card?.due_day || ''}" placeholder="1-28">`)}
+      </div>
+      <div class="field"><label>Warna</label>
+        <div class="type-picker">${CARD_COLORS.map((c) => `
+          <button type="button" class="type-option color-option ${c === (card?.color || CARD_COLORS[0]) ? 'active' : ''}" data-color="${c}" style="height:44px">
+            <span style="width:22px;height:22px;border-radius:8px;background:${c};display:block"></span>
+          </button>`).join('')}</div>
+      </div>
+      ${field('Ikon', `<select class="select" name="icon">${CARD_ICONS.map((ic) => `<option value="${ic}" ${ic === (card?.icon || 'credit-card') ? 'selected' : ''}>${ic.replace(/-/g, ' ')}</option>`).join('')}</select>`)}
+      <div class="form-error" data-error></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-sheet">Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>`;
+  openSheet(html, {
+    onMount(content) {
+      let color = card?.color || CARD_COLORS[0];
+      content.querySelectorAll('.color-option').forEach((btn) => {
+        btn.onclick = () => {
+          color = btn.dataset.color;
+          content.querySelectorAll('.color-option').forEach((b) => b.classList.toggle('active', b === btn));
+        };
+      });
+      bindForm(content, async (data) => {
+        const name = (data.get('name') || '').trim();
+        const issuer = (data.get('issuer') || '').trim();
+        const last4 = (data.get('last4') || '').replace(/\D/g, '');
+        const limit = parseRupiah(data.get('amount'));
+        const statementDay = Number(data.get('statement_day') || 0);
+        const dueDay = Number(data.get('due_day') || 0);
+        if (!name) throw new Error('Nama kartu wajib diisi.');
+        if (name.length > 40) throw new Error('Nama kartu terlalu panjang.');
+        if (last4 && last4.length !== 4) throw new Error('4 digit terakhir harus tepat 4 angka.');
+        if (limit <= 0n) throw new Error('Limit kartu harus lebih dari 0.');
+        if (statementDay && (statementDay < 1 || statementDay > 28)) throw new Error('Tanggal cetak tagihan harus 1-28.');
+        if (dueDay && (dueDay < 1 || dueDay > 28)) throw new Error('Tanggal jatuh tempo harus 1-28.');
+        const duplicate = S().creditCards.find((c) => c.name.toLowerCase() === name.toLowerCase() && c.id !== card?.id);
+        if (duplicate) throw new Error('Nama kartu sudah digunakan.');
+        const bill = card ? (cardBalances(S().creditCards, S().transactions).get(card.id) || 0n) : 0n;
+        if (limit < bill) throw new Error(`Limit tidak boleh lebih kecil dari tagihan berjalan (${formatIDR(bill)}).`);
+        const row = {
+          id: card?.id || newId(), user_id: user().id, name, issuer, last4,
+          limit_amount: limit, statement_day: statementDay || null, due_day: dueDay || null,
+          color, icon: data.get('icon') || 'credit-card',
+          created_at: card?.created_at || nowISO(), updated_at: nowISO()
+        };
+        await db.commit({ puts: { credit_cards: [row] } });
+        await done(card ? 'Kartu diperbarui.' : 'Kartu ditambahkan.');
+      });
+    }
+  });
+}
+
+export function openCardChargeForm(cardId, txId = null, type = 'card_charge') {
+  const tx = txId ? S().transactions.find((t) => t.id === txId) : null;
+  const isRefund = type === 'card_refund';
+  const selectedCard = tx?.credit_card_id || cardId || S().creditCards[0]?.id || '';
+  if (!S().creditCards.length) {
+    toast('Tambahkan kartu kredit terlebih dahulu.', 'error');
+    return;
+  }
+  const html = `
+    ${sheetHead(
+      isRefund ? 'Catat refund kartu' : 'Catat belanja kartu',
+      isRefund ? 'Refund mengurangi tagihan kartu tanpa menambah kas.' : 'Belanja kartu menambah tagihan, bukan mengurangi kas.'
+    )}
+    <form>
+      ${field('Kartu', cardOptions(selectedCard))}
+      ${field('Nominal (Rp)', moneyInput(tx?.amount || ''))}
+      <div class="field">
+        <label>Jenis</label>
+        <div class="segmented">
+          <button type="button" class="card-kind ${isRefund ? '' : 'active'}" data-kind="card_charge">Belanja</button>
+          <button type="button" class="card-kind ${isRefund ? 'active' : ''}" data-kind="card_refund">Refund</button>
+        </div>
+      </div>
+      ${isRefund ? '' : field('Kategori', categoryOptions('expense', tx?.category_id || 'shopping'))}
+      ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue(tx?.date)}" required>`)}
+      ${field('Keterangan', `<input class="input" name="note" maxlength="80" value="${escapeHtml(tx?.note || '')}" placeholder="Opsional">`)}
+      <div class="form-error" data-error></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-sheet">Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>`;
+  openSheet(html, {
+    onMount(content) {
+      let selectedType = type;
+      const titleEl = content.querySelector('.sheet-head h2');
+      const descEl = content.querySelector('.sheet-head p');
+      content.querySelectorAll('.card-kind').forEach((btn) => {
+        btn.onclick = () => {
+          selectedType = btn.dataset.kind;
+          content.querySelectorAll('.card-kind').forEach((b) => b.classList.toggle('active', b === btn));
+          if (titleEl) titleEl.textContent = selectedType === 'card_refund' ? 'Catat refund kartu' : 'Catat belanja kartu';
+          if (descEl) {
+            descEl.textContent = selectedType === 'card_refund'
+              ? 'Refund mengurangi tagihan kartu tanpa menambah kas.'
+              : 'Belanja kartu menambah tagihan, bukan mengurangi kas.';
+          }
+        };
+      });
+      bindForm(content, async (data) => {
+        const amount = parseRupiah(data.get('amount'));
+        const cardIdValue = data.get('credit_card_id');
+        const dateRaw = data.get('date');
+        const card = S().creditCards.find((c) => c.id === cardIdValue);
+        if (!card) throw new Error('Pilih kartu terlebih dahulu.');
+        if (amount <= 0n) throw new Error('Nominal harus lebih dari 0.');
+        if (!dateRaw) throw new Error('Tanggal wajib diisi.');
+        const existingBill = tx
+          ? (cardBalances(S().creditCards, S().transactions.filter((t) => t.id !== tx.id)).get(card.id) || 0n)
+          : (cardBalances(S().creditCards, S().transactions).get(card.id) || 0n);
+        if (selectedType === 'card_refund' && amount > existingBill) {
+          throw new Error(`Refund melebihi tagihan berjalan (${formatIDR(existingBill)}).`);
+        }
+        if (selectedType === 'card_charge') {
+          const nextBill = existingBill + amount;
+          if (nextBill < 0n) throw new Error('Tagihan kartu tidak boleh negatif.');
+          if (nextBill > BigInt(card.limit_amount || 0)) {
+            throw new Error(`Melebihi limit kartu. Sisa limit ${formatIDR(cardAvailableLimit(card, existingBill))}.`);
+          }
+        }
+        const row = {
+          id: tx?.id || newId(), user_id: user().id, type: selectedType, amount,
+          category_id: selectedType === 'card_charge' ? (data.get('category_id') || 'shopping') : null,
+          pocket_id: null, to_pocket_id: null, credit_card_id: card.id,
+          date: isoFromDate(dateRaw), note: (data.get('note') || '').trim(), ref_id: null,
+          created_at: tx?.created_at || nowISO(), updated_at: nowISO()
+        };
+        await db.commit({ puts: { transactions: [row] } });
+        await done(selectedType === 'card_refund' ? 'Refund kartu dicatat.' : 'Belanja kartu dicatat.');
+      });
+    }
+  });
+}
+
+export function openCardPaymentForm(cardId, txId = null) {
+  const tx = txId ? S().transactions.find((t) => t.id === txId) : null;
+  const card = S().creditCards.find((c) => c.id === (tx?.credit_card_id || cardId));
+  if (!card) return;
+  const bill = tx
+    ? (cardBalances(S().creditCards, S().transactions.filter((t) => t.id !== tx.id)).get(card.id) || 0n)
+    : (cardBalances(S().creditCards, S().transactions).get(card.id) || 0n);
+  if (bill <= 0n && !tx) {
+    toast('Belum ada tagihan kartu yang perlu dibayar.', 'error');
+    return;
+  }
+  const html = `
+    ${sheetHead('Bayar tagihan kartu', `Tagihan ${escapeHtml(card.name)} saat ini ${formatIDR(bill)}.`)}
+    <form>
+      ${field('Nominal (Rp)', moneyInput(tx?.amount || ''))}
+      ${field('Dari wallet', pocketOptions(tx?.pocket_id || S().pockets[0]?.id))}
+      ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue(tx?.date)}" required>`)}
+      ${field('Catatan', `<input class="input" name="note" maxlength="80" value="${escapeHtml(tx?.note || '')}" placeholder="Opsional">`)}
+      <div class="row-sub">Kas wallet berkurang saat pembayaran dicatat. Tagihan kartu ikut turun.</div>
+      <div class="form-error" data-error></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-sheet">Batal</button>
+        <button type="submit" class="btn btn-primary">Bayar</button>
+      </div>
+    </form>`;
+  openSheet(html, {
+    onMount(content) {
+      bindForm(content, async (data) => {
+        const amount = parseRupiah(data.get('amount'));
+        const pocketId = data.get('pocket_id');
+        const dateRaw = data.get('date');
+        if (amount <= 0n) throw new Error('Nominal harus lebih dari 0.');
+        if (!pocketId) throw new Error('Pilih wallet sumber.');
+        if (!dateRaw) throw new Error('Tanggal wajib diisi.');
+        if (amount > bill) throw new Error(`Nominal melebihi tagihan (${formatIDR(bill)}).`);
+        const row = {
+          id: tx?.id || newId(), user_id: user().id, type: 'card_payment', amount,
+          category_id: null, pocket_id: pocketId, to_pocket_id: null, credit_card_id: card.id,
+          date: isoFromDate(dateRaw), note: (data.get('note') || '').trim(), ref_id: null,
+          created_at: tx?.created_at || nowISO(), updated_at: nowISO()
+        };
+        projectedBalances(S().pockets, S().transactions, row, {
+          allowNegative: !!user().allow_negative, replaceId: tx?.id || null,
+          allocations: S().goalAllocations
+        });
+        await db.commit({ puts: { transactions: [row] }, recalc: true });
+        await done('Pembayaran kartu dicatat.');
+      });
+    }
+  });
+}
+
+export function openCardDetail(cardId) {
+  const card = S().creditCards.find((c) => c.id === cardId);
+  if (!card) return;
+  const balances = cardBalances(S().creditCards, S().transactions);
+  const bill = balances.get(card.id) || 0n;
+  const limit = BigInt(card.limit_amount || 0);
+  const available = cardAvailableLimit(card, bill);
+  const pct = limit > 0n ? Math.min(100, Number((bill * 100n) / limit)) : 0;
+  const rows = S().transactions
+    .filter((t) => t.credit_card_id === card.id)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+  const html = `
+    ${sheetHead(card.name, card.issuer ? `${escapeHtml(card.issuer)}${card.last4 ? ` ···· ${escapeHtml(card.last4)}` : ''}` : 'Detail kartu kredit')}
+    <div class="card card-pad center" style="margin-bottom:16px">
+      <div class="row-sub">Tagihan berjalan</div>
+      <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(bill)}</div>
+      <div class="progress"><span style="width:${pct}%;background:${escapeHtml(card.color)}"></span></div>
+      <div class="progress-label"><span>Limit ${formatIDR(limit)}</span><span>${pct}% terpakai</span></div>
+    </div>
+    <div class="card">
+      <div class="list-row"><div class="row-main"><div class="row-sub">Limit tersedia</div><div class="row-title tabular">${formatIDR(available)}</div></div></div>
+      <div class="list-row"><div class="row-main"><div class="row-sub">Tanggal cetak tagihan</div><div class="row-title">${card.statement_day ? `Tanggal ${card.statement_day}` : 'Belum diatur'}</div></div></div>
+      <div class="list-row"><div class="row-main"><div class="row-sub">Jatuh tempo</div><div class="row-title">${card.due_day ? `Tanggal ${card.due_day}` : 'Belum diatur'}</div></div></div>
+    </div>
+    <div class="form-actions">
+      <button class="btn btn-primary" data-action="card-charge" data-id="${card.id}">${icon('credit-card')} Belanja</button>
+      <button class="btn btn-outline" data-action="card-refund" data-id="${card.id}">${icon('rotate-ccw')} Refund</button>
+      <button class="btn btn-outline" data-action="card-pay" data-id="${card.id}">${icon('circle-check-big')} Bayar tagihan</button>
+      <button class="btn btn-ghost" data-action="edit-card" data-id="${card.id}">${icon('pencil')} Ubah</button>
+    </div>
+    <button class="btn btn-danger btn-block" style="margin-top:10px" data-action="delete-card" data-id="${card.id}">${icon('trash-2')} Hapus kartu</button>
+    ${sectionTitleHtml('Transaksi kartu')}
+    <div class="card">${rows.length ? rows.map((t) => transactionRow(t)).join('') : '<div class="empty"><p>Belum ada transaksi pada kartu ini.</p></div>'}</div>`;
+  openSheet(html, {
+    onMount(content) {
+      content.querySelector('[data-action="card-charge"]').onclick = () => openCardChargeForm(card.id, null, 'card_charge');
+      content.querySelector('[data-action="card-refund"]').onclick = () => openCardChargeForm(card.id, null, 'card_refund');
+      content.querySelector('[data-action="card-pay"]').onclick = () => openCardPaymentForm(card.id);
+      content.querySelector('[data-action="edit-card"]').onclick = () => openCardForm(card.id);
+      content.querySelector('[data-action="delete-card"]').onclick = async () => {
+        if (rows.length) {
+          toast('Kartu tidak bisa dihapus karena masih memiliki transaksi.', 'error');
+          return;
+        }
+        const ok = await confirmDialog(`Hapus kartu "${card.name}"?`, { danger: true, confirmLabel: 'Hapus' });
+        if (!ok) return;
+        await db.commit({ deletes: { credit_cards: [card.id] } });
+        await done('Kartu dihapus.');
+      };
+      content.querySelectorAll('[data-tx-id]').forEach((row) => row.onclick = () => openTransactionDetail(row.dataset.txId));
     }
   });
 }

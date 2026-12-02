@@ -9,6 +9,11 @@ export const GOAL_COLORS = POCKET_COLORS;
 
 export const GOAL_ICONS = ['piggy-bank', 'shield', 'home', 'plane', 'gift', 'briefcase', 'graduation-cap', 'heart-pulse'];
 
+// Kartu kredit adalah kewajiban, bukan kas. Belanja kartu tidak mengurangi wallet.
+export const CARD_COLORS = ['#1E3A8A', '#0F766E', '#7C3AED', '#B91C1C', '#334155', '#B45309'];
+
+export const CARD_ICONS = ['credit-card', 'landmark', 'gem', 'plane', 'shopping-bag', 'wallet-cards'];
+
 export const INCOME_CATEGORIES = [
   { id: 'salary', name: 'Gaji', icon: 'briefcase' },
   { id: 'freelance', name: 'Freelance', icon: 'laptop' },
@@ -52,7 +57,10 @@ export const TX_TYPES = {
   receivable_disburse: { label: 'Piutang Baru', icon: 'handshake', sign: -1, tone: 'violet' },
   receivable_payment: { label: 'Terima Piutang', icon: 'circle-check-big', sign: 1, tone: 'violet' },
   invest_buy: { label: 'Beli Investasi', icon: 'chart-no-axes-combined', sign: -1, tone: 'primary' },
-  invest_sell: { label: 'Jual Investasi', icon: 'badge-dollar-sign', sign: 1, tone: 'success' }
+  invest_sell: { label: 'Jual Investasi', icon: 'badge-dollar-sign', sign: 1, tone: 'success' },
+  card_charge: { label: 'Belanja Kartu', icon: 'credit-card', sign: 0, tone: 'primary' },
+  card_refund: { label: 'Refund Kartu', icon: 'rotate-ccw', sign: 0, tone: 'success' },
+  card_payment: { label: 'Bayar Kartu', icon: 'circle-check-big', sign: -1, tone: 'warning' }
 };
 
 export const CASH_AFFECTING_TYPES = Object.keys(TX_TYPES);
@@ -60,7 +68,7 @@ export const CASH_AFFECTING_TYPES = Object.keys(TX_TYPES);
 export const DB_STORES = [
   'profiles', 'pockets', 'transactions', 'categories', 'debts', 'receivables',
   'debt_payments', 'receivable_payments', 'investments', 'investment_transactions', 'pocket_transfers',
-  'savings_goals', 'goal_allocations'
+  'savings_goals', 'goal_allocations', 'credit_cards'
 ];
 
 export const HOME_TABS = [

@@ -2,6 +2,7 @@
 alter table public.profiles enable row level security;
 alter table public.pockets enable row level security;
 alter table public.categories enable row level security;
+alter table public.credit_cards enable row level security;
 alter table public.transactions enable row level security;
 alter table public.debts enable row level security;
 alter table public.receivables enable row level security;
@@ -22,7 +23,7 @@ do $$
 declare t text;
 begin
   foreach t in array array[
-    'pockets','categories','transactions','debts','receivables',
+    'pockets','categories','credit_cards','transactions','debts','receivables',
     'debt_payments','receivable_payments','investments','investment_transactions','pocket_transfers',
     'savings_goals','goal_allocations'
   ] loop

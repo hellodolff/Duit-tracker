@@ -10,7 +10,7 @@ import { renderInvestments, mountInvestments, openAllPrices } from './pages/inve
 import { renderProfile, mountProfile, applyTheme } from './pages/profile.js';
 import {
   openSimpleTransaction, openTransferForm, openDebtForm, openReceivableForm, openPocketForm,
-  openGoalForm, openGoalAllocationForm
+  openGoalForm, openGoalAllocationForm, openCardForm, openCardChargeForm, openCardPaymentForm
 } from './forms.js';
 import { openInvestmentForm } from './investment-forms.js';
 
@@ -18,7 +18,7 @@ const state = {
   user: null,
   pockets: [], transactions: [], categories: [], debts: [], receivables: [],
   debtPayments: [], receivablePayments: [], investments: [], investmentTx: [], pocketTransfers: [],
-  goals: [], goalAllocations: [],
+  goals: [], goalAllocations: [], creditCards: [],
   moneyTab: 'wallet',
   homeTab: 'summary',
   range: 'month',
@@ -35,19 +35,20 @@ async function loadData() {
   const safe = (promise) => promise.catch(() => []);
   const [
     pockets, transactions, categories, debts, receivables, debtPayments, receivablePayments,
-    investments, investmentTransactions, pocketTransfers, goals, goalAllocations
+    investments, investmentTransactions, pocketTransfers, goals, goalAllocations, creditCards
   ] = await Promise.all([
     db.getAll('pockets'), db.getAll('transactions'), db.getAll('categories'), db.getAll('debts'),
     db.getAll('receivables'), db.getAll('debt_payments'), db.getAll('receivable_payments'),
     db.getAll('investments'), db.getAll('investment_transactions'), db.getAll('pocket_transfers'),
-    safe(db.getAll('savings_goals')), safe(db.getAll('goal_allocations'))
+    safe(db.getAll('savings_goals')), safe(db.getAll('goal_allocations')), safe(db.getAll('credit_cards'))
   ]);
   Object.assign(state, {
     pockets: pockets.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
     transactions, categories, debts, receivables, debtPayments, receivablePayments,
     investments, investmentTx: investmentTransactions, pocketTransfers,
     goals: goals.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
-    goalAllocations
+    goalAllocations,
+    creditCards: creditCards.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
   });
 }
 
@@ -99,7 +100,7 @@ function render() {
   refreshIcons(root());
   mountPage();
   refreshAfterRender(root());
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  root().querySelector('.page')?.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 function renderAuth() {
@@ -187,6 +188,12 @@ function openQuickActions() {
     { label: 'Piutang', iconName: 'handshake', action: 'add-receivable', tone: 'violet' },
     { label: 'Investasi', iconName: 'chart-no-axes-combined', action: 'add-investment', tone: 'primary' }
   ];
+  if (state.creditCards.length) {
+    actions.push({ label: 'Belanja kartu', iconName: 'credit-card', action: 'add-card-charge', tone: 'primary' });
+    if (state.creditCards.length === 1) {
+      actions.push({ label: 'Bayar kartu', iconName: 'circle-check-big', action: 'pay-card', tone: 'warning' });
+    }
+  }
   openSheet(`
     <div class="sheet-head"><div><h2>Tambah catatan</h2><p>Pilih jenis transaksi yang ingin dicatat.</p></div></div>
     <div class="card">${actions.map((a) => `
@@ -208,6 +215,9 @@ const actions = {
   'add-wallet': () => openPocketForm(),
   'add-pocket': () => openPocketForm(),
   'add-goal': () => openGoalForm(),
+  'add-card': () => openCardForm(),
+  'add-card-charge': () => openCardChargeForm(null, null, 'card_charge'),
+  'pay-card': () => state.creditCards[0] && openCardPaymentForm(state.creditCards[0].id),
   'allocate-goal': (el) => openGoalAllocationForm(el.dataset.id, 'deposit'),
   'withdraw-goal': (el) => openGoalAllocationForm(el.dataset.id, 'withdraw'),
   'money-tab': (el) => { state.moneyTab = el.dataset.tab; render(); },

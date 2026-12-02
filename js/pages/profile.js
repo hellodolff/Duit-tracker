@@ -6,7 +6,7 @@ import { TX_TYPES } from '../constants.js';
 import {
   formatIDR, formatDate, escapeHtml, icon, toast, confirmDialog, downloadCSV, openSheet, refreshIcons
 } from '../utils.js';
-import { debtRemaining, receivableRemaining, goalBalances } from '../finance.js';
+import { debtRemaining, receivableRemaining, goalBalances, cardBalances } from '../finance.js';
 
 const S = () => appCtx.state;
 const user = () => S().user;
@@ -45,7 +45,7 @@ export function renderProfile() {
     </div>
     ${section('Data')}
     <div class="card">
-      <div class="list-row clickable" data-action="export-data">${iconBox('download', 'primary')}<div class="row-main"><div class="row-title">Ekspor data ke CSV</div><div class="row-sub">Transaksi, wallet, kantong, utang, piutang, investasi</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
+      <div class="list-row clickable" data-action="export-data">${iconBox('download', 'primary')}<div class="row-main"><div class="row-title">Ekspor data ke CSV</div><div class="row-sub">Transaksi, wallet, kantong, kartu, utang, piutang, investasi</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
       <div class="list-row clickable" data-action="app-info">${iconBox('info')}<div class="row-main"><div class="row-title">Tentang aplikasi</div><div class="row-sub">Versi ${APP_VERSION} · ${MODE === 'supabase' ? 'Supabase' : 'Mode lokal'}</div></div><span class="row-chevron">${icon('chevron-right')}</span></div>
     </div>
     ${AUTH_ENABLED ? `
@@ -146,12 +146,15 @@ function openProfileForm() {
 function exportData() {
   const rows = [['jenis', 'id', 'tanggal', 'keterangan', 'kategori', 'wallet', 'jumlah_rupiah', 'catatan']];
   const pocketName = (id) => S().pockets.find((p) => p.id === id)?.name || '';
+  const cardName = (id) => S().creditCards.find((c) => c.id === id)?.name || '';
   const sortByDate = (a, b) => String(a.date || '').localeCompare(String(b.date || ''));
   for (const t of [...S().transactions].sort(sortByDate)) {
+    const wallet = t.credit_card_id
+      ? `Kartu ${cardName(t.credit_card_id)}`
+      : t.to_pocket_id ? `${pocketName(t.pocket_id)} → ${pocketName(t.to_pocket_id)}` : pocketName(t.pocket_id);
     rows.push([
       'transaksi', t.id, formatDate(t.date, 'YYYY-MM-DD'), TX_TYPES[t.type]?.label || t.type,
-      t.category_id || '', t.to_pocket_id ? `${pocketName(t.pocket_id)} → ${pocketName(t.to_pocket_id)}` : pocketName(t.pocket_id),
-      t.amount.toString(), t.note || ''
+      t.category_id || '', wallet, t.amount.toString(), t.note || ''
     ]);
   }
   for (const p of S().pockets) rows.push(['wallet', p.id, '', p.name, '', '', p.balance?.toString() || '0', '']);
@@ -161,6 +164,13 @@ function exportData() {
   }
   for (const a of S().goalAllocations) {
     rows.push(['alokasi_kantong', a.id, formatDate(a.date, 'YYYY-MM-DD'), a.direction === 'withdraw' ? 'Tarik' : 'Isi', a.goal_id, pocketName(a.wallet_id), a.amount.toString(), a.note || '']);
+  }
+  const cardBills = cardBalances(S().creditCards, S().transactions);
+  for (const c of S().creditCards) {
+    rows.push([
+      'kartu_kredit', c.id, '', c.name, c.issuer || '', c.last4 ? `···· ${c.last4}` : '',
+      (cardBills.get(c.id) || 0n).toString(), `limit:${c.limit_amount || 0}${c.due_day ? ` · jatuh_tempo:${c.due_day}` : ''}`
+    ]);
   }
   for (const d of [...S().debts].sort(sortByDate)) rows.push(['utang', d.id, formatDate(d.date, 'YYYY-MM-DD'), d.lender_name, '', '', d.principal.toString(), `sisa:${debtRemaining(d, S().debtPayments.filter((p) => p.debt_id === d.id))}${d.note ? ` · ${d.note}` : ''}`]);
   for (const r of [...S().receivables].sort(sortByDate)) rows.push(['piutang', r.id, formatDate(r.date, 'YYYY-MM-DD'), r.borrower_name, '', '', r.principal.toString(), `sisa:${receivableRemaining(r, S().receivablePayments.filter((p) => p.receivable_id === r.id))}${r.note ? ` · ${r.note}` : ''}`]);

@@ -21,12 +21,13 @@ Buka `http://localhost:4173`. Jangan membuka `index.html` lewat `file://` karena
 
 Secara default aplikasi berada di **mode pribadi**: langsung dibuka tanpa halaman login, lalu wallet pertama ditawarkan otomatis. Tidak ada data contoh/dummy. Cara mengaktifkan login kembali ada di bagian **Mode pribadi**.
 
-## Wallet dan Kantong
+## Wallet, Kantong, dan Kartu Kredit
 
-Menu **Uang** punya dua tab:
+Menu **Uang** punya tiga tab:
 
 - **Wallet** menyimpan uang yang benar-benar ada: rekening bank, dompet tunai, atau e-wallet. Saldo wallet dihitung dari ledger transaksi dan totalnya adalah total kas.
 - **Kantong** menyimpan rencana dana masa depan seperti dana darurat atau tabungan berikutnya. **Isi kantong** memindahkan sebagian dana tersedia dari wallet ke kantong. Ini bukan pemasukan/pengeluaran dan tidak mengubah total kas.
+- **Kartu** mencatat kartu kredit sebagai kewajiban, bukan dompet. **Belanja kartu** menambah tagihan tanpa mengurangi kas; **refund** mengurangi tagihan; **bayar tagihan** mengurangi kas wallet dan tagihan sekaligus. Limit tersedia = limit kartu - tagihan berjalan.
 
 Menarik dana dari kantong mengembalikannya menjadi dana tersedia di wallet. Dana yang sudah dialokasikan tidak bisa dipakai untuk pengeluaran, transfer, utang, piutang, atau investasi sampai ditarik kembali.
 
@@ -241,7 +242,7 @@ Lalu:
 
 Kalau UI lama masih muncul:
 
-1. Naikkan versi cache di baris pertama `sw.js`, misalnya `ruang-uang-v7` → `ruang-uang-v8`.
+1. Naikkan versi cache di baris pertama `sw.js`, misalnya `ruang-uang-v9` → `ruang-uang-v10`.
 2. Deploy ulang.
 3. Di browser, lakukan hard reload atau hapus app dari home screen lalu tambahkan lagi.
 
@@ -520,10 +521,11 @@ Untuk memakai Supabase:
 1. Buat project Supabase, lalu jalankan berurutan di SQL Editor:
    `supabase/schema.sql`, `supabase/policies.sql`, `supabase/functions.sql`, `supabase/fix-permissions.sql`.
    File terakhir mencegah error **permission denied for table profiles**.
+   Untuk database yang sudah pernah memakai versi sebelumnya, jalankan ulang keempat file dengan urutan yang sama. Migrasi bersifat idempotent dan akan menambahkan tabel `credit_cards` serta kolom `credit_card_id` pada transaksi.
 2. Isi `SUPABASE_URL` dan `SUPABASE_ANON_KEY` di `js/config.js` dengan **anon/public key** atau **publishable key** (jangan pernah service_role key).
 3. Di Supabase Dashboard → **Authentication → URL Configuration**, tambahkan origin yang dipakai ke **Redirect URLs**/Allow List: `http://localhost:4173`, `http://<IP-LAN>:4173`, domain deployment (`https://<NAMA>.vercel.app` / `https://<NAMA>.netlify.app`), dan `capacitor://localhost` jika sudah jadi app iOS. Tanpa ini, browser bisa menampilkan **Failed to fetch**.
 4. Muat ulang aplikasi. `MODE` akan otomatis berubah ke `supabase`. Klien Supabase sudah dibundel di `assets/js/supabase.js` (tidak bergantung CDN/esm.sh saat runtime). `npm run vendor:supabase` memperbarui bundel tersebut dari `@supabase/supabase-js` yang terpasang.
-5. Registrasi/login sekarang memakai Supabase Auth; setiap tabel dilindungi RLS dan seluruh perubahan finansial dikirim lewat RPC `apply_financial_changes` secara atomik, lalu saldo wallet dihitung ulang dari ledger di database. Tabel `savings_goals` dan `goal_allocations` menyimpan kantong tanpa mencampurnya ke ledger kas.
+5. Registrasi/login sekarang memakai Supabase Auth; setiap tabel dilindungi RLS dan seluruh perubahan finansial dikirim lewat RPC `apply_financial_changes` secara atomik, lalu saldo wallet dihitung ulang dari ledger di database. Tabel `savings_goals` dan `goal_allocations` menyimpan kantong tanpa mencampurnya ke ledger kas. Tabel `credit_cards` menyimpan kartu kredit secara terpisah dari wallet; transaksi `card_charge`, `card_refund`, dan `card_payment` menyimpan pergerakan tagihan kartu di ledger yang sama.
 6. Jika email confirmation aktif, setelah daftar user harus membuka email verifikasi dulu sebelum bisa masuk. Pesan ini akan ditampilkan aplikasi, bukan error.
 
 ### Email rate limit exceeded
@@ -558,4 +560,5 @@ Aplikasi menerjemahkan error ini menjadi pesan yang menjelaskan penyebabnya.
 - Utang, piutang, dan investasi tercatat sebagai jenis transaksi tersendiri, bukan pemasukan/pengeluaran konsumtif.
 - Saldo wallet selalu dihitung ulang dari seluruh ledger transaksi, bukan angka yang disjointi manual.
 - Isi/tarik kantong hanya mengubah alokasi dana, bukan total kas. Dana tersedia = saldo wallet - dana yang dialokasikan ke kantong.
+- Kartu kredit adalah kewajiban: belanja/refund tidak mengubah kas, hanya `card_payment` yang mengurangi kas wallet. Tagihan = belanja - refund - pembayaran; net worth = kas + investasi + piutang - utang - tagihan kartu.
 - Saldo negatif ditolak kecuali diaktifkan di Profil & pengaturan.
