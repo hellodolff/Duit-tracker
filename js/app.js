@@ -249,6 +249,7 @@ document.addEventListener('click', (event) => {
 });
 
 document.getElementById('fab').addEventListener('click', openQuickActions);
+document.getElementById('nav-add')?.addEventListener('click', openQuickActions);
 window.addEventListener('hashchange', () => { if (state.user) render(); });
 
 async function boot() {

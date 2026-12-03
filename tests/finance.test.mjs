@@ -6,7 +6,8 @@ import {
   investmentValueSeries, goalBalances, availableBalances, allocatedByWallet,
   totalAllocated, goalPct, goalMonthlySuggestion, cardBalances, cardAvailableLimit,
   cardBillSummary, totalCardBills, projectedCardBalances, installmentSummary,
-  installmentDueTotal, installmentRemainingTotal, installmentState, buildInstallmentSchedule
+  installmentDueTotal, installmentRemainingTotal, installmentState, buildInstallmentSchedule,
+  parsePercentBps, formatPercentBps, feeFromRateBps, computeFeeRateBps
 } from '../js/finance.js';
 import { UNITS_SCALE } from '../js/config.js';
 
@@ -294,4 +295,45 @@ test('net worth mengurangi sisa cicilan kartu dari nilai kas', () => {
   });
   assert.equal(worth.cardInstallments, 800n);
   assert.equal(worth.total, 200n);
+});
+
+test('bunga cicilan persen integer bps tanpa floating-point', () => {
+  assert.equal(parsePercentBps(''), 0n);
+  assert.equal(parsePercentBps('5'), 500n);
+  assert.equal(parsePercentBps('2,5'), 250n);
+  assert.equal(parsePercentBps('2.5'), 250n);
+  assert.equal(parsePercentBps('2,55'), 255n);
+  assert.equal(parsePercentBps('2,55%'), 255n);
+  assert.equal(parsePercentBps('100'), 10000n);
+  assert.equal(parsePercentBps('100,01'), null);
+  assert.equal(parsePercentBps('abc'), null);
+  assert.equal(parsePercentBps('2,555'), null);
+  assert.equal(parsePercentBps('-5'), null);
+
+  assert.equal(formatPercentBps(0n), '0');
+  assert.equal(formatPercentBps(500n), '5');
+  assert.equal(formatPercentBps(250n), '2,5');
+  assert.equal(formatPercentBps(255n), '2,55');
+  assert.equal(formatPercentBps(10000n), '100');
+
+  // 3.000.000 + 5% => 150.000 fee, sama persis contoh mockup.
+  assert.equal(feeFromRateBps(3000000n, 500n), 150000n);
+  // Pembulatan integer (roundDiv), tanpa desimal Rupiah.
+  assert.equal(feeFromRateBps(100n, 333n), 3n);
+  assert.equal(feeFromRateBps(1n, 5000n), 1n);
+  assert.equal(feeFromRateBps(1000000n, 250n), 25000n);
+
+  // Kompatibilitas data lama bunga Rupiah -> bps.
+  assert.equal(computeFeeRateBps(3000000n, 150000n), 500n);
+  assert.equal(computeFeeRateBps(1000n, 0n), 0n);
+  assert.equal(computeFeeRateBps(0n, 100n), 0n);
+
+  const schedule = buildInstallmentSchedule({
+    principal: 3000000n, tenor: 12, monthly: 262500n, startDate: '2026-12-01T12:00:00Z',
+    fee: feeFromRateBps(3000000n, parsePercentBps('5'))
+  });
+  assert.equal(schedule.fee, 150000n);
+  assert.equal(schedule.total, 3150000n);
+  assert.equal(schedule.entries[0].amount, 262500n);
+  assert.equal(schedule.entries[11].amount, 262500n);
 });

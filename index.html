@@ -34,31 +34,35 @@
   <script src="assets/js/tailwind.js"></script>
 </head>
 <body>
-  <div id="root" class="app-root"></div>
+  <div class="app-shell">
+    <div id="root" class="app-root"></div>
 
-  <nav id="bottom-nav" class="bottom-nav" aria-label="Navigasi utama" hidden>
-    <a class="nav-item" href="#home" data-nav="home"><i data-lucide="home"></i><span>Beranda</span></a>
-    <a class="nav-item" href="#transactions" data-nav="transactions"><i data-lucide="receipt-text"></i><span>Transaksi</span></a>
-    <a class="nav-item" href="#pockets" data-nav="money"><i data-lucide="wallet"></i><span>Uang</span></a>
-    <a class="nav-item" href="#investments" data-nav="investments"><i data-lucide="chart-no-axes-combined"></i><span>Investasi</span></a>
-    <a class="nav-item" href="#profile" data-nav="profile"><i data-lucide="user-round"></i><span>Profil</span></a>
-  </nav>
+    <nav id="bottom-nav" class="bottom-nav" aria-label="Navigasi utama" hidden>
+      <span class="nav-brand"><i class="nav-logo">Rp</i>Duit Tracker</span>
+      <a class="nav-item" href="#home" data-nav="home"><i data-lucide="home"></i><span>Beranda</span></a>
+      <a class="nav-item" href="#transactions" data-nav="transactions"><i data-lucide="receipt-text"></i><span>Transaksi</span></a>
+      <a class="nav-item" href="#pockets" data-nav="money"><i data-lucide="wallet"></i><span>Uang</span></a>
+      <a class="nav-item" href="#investments" data-nav="investments"><i data-lucide="chart-no-axes-combined"></i><span>Investasi</span></a>
+      <a class="nav-item" href="#profile" data-nav="profile"><i data-lucide="user-round"></i><span>Profil</span></a>
+      <button id="nav-add" class="nav-add" type="button" aria-label="Tambah transaksi"><i data-lucide="plus"></i><span>Tambah</span></button>
+    </nav>
 
-  <button id="fab" class="fab" type="button" aria-label="Tambah transaksi" hidden>
-    <i data-lucide="plus"></i>
-  </button>
+    <button id="fab" class="fab" type="button" aria-label="Tambah transaksi" hidden>
+      <i data-lucide="plus"></i>
+    </button>
 
-  <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-hidden="true">
-    <div class="sheet-backdrop" data-action="close-sheet"></div>
-    <div class="sheet-panel">
-      <button id="sheet-close" class="sheet-x" type="button" data-action="close-sheet" aria-label="Tutup">
-        <i data-lucide="x"></i>
-      </button>
-      <div id="sheet-content" class="sheet-content"></div>
+    <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-hidden="true">
+      <div class="sheet-backdrop" data-action="close-sheet"></div>
+      <div class="sheet-panel">
+        <button id="sheet-close" class="sheet-x" type="button" data-action="close-sheet" aria-label="Tutup">
+          <i data-lucide="x"></i>
+        </button>
+        <div id="sheet-content" class="sheet-content"></div>
+      </div>
     </div>
-  </div>
 
-  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+    <div id="toast-root" class="toast-root" aria-live="polite"></div>
+  </div>
 
   <script src="assets/js/supabase.js"></script>
   <script src="assets/js/lucide.js"></script>

@@ -12,7 +12,7 @@ import {
   projectedBalances, debtRemaining, receivableRemaining, computePocketBalances,
   availableBalances, allocatedByWallet, goalBalances, goalPct, goalMonthlySuggestion,
   cardBalances, cardAvailableLimit, cardBillSummary, installmentSummary,
-  buildInstallmentSchedule
+  buildInstallmentSchedule, parsePercentBps, formatPercentBps, feeFromRateBps, computeFeeRateBps
 } from './finance.js';
 
 const S = () => appCtx.state;
@@ -1271,7 +1271,11 @@ export function openInstallmentForm(cardId, installmentId = null, sourceTxId = n
   const initialPrincipal = existing?.principal_amount ?? initialSource?.amount ?? '';
   const initialTenor = existing?.tenor ?? 12;
   const initialMonthly = existing?.monthly_amount ?? '';
-  const initialFee = existing?.fee_amount ?? '';
+  const initialFeeRateBps = existing
+    ? (existing.fee_rate_bps !== undefined && existing.fee_rate_bps !== null
+      ? BigInt(existing.fee_rate_bps)
+      : computeFeeRateBps(existing.principal_amount || 0n, existing.fee_amount || 0n))
+    : 0n;
   const initialStart = dateValue(existing?.start_date || initialSource?.date);
   const initialName = existing?.name || '';
   const lockedPrincipal = !!existing?.converted || !!initialSource;
@@ -1292,8 +1296,8 @@ export function openInstallmentForm(cardId, installmentId = null, sourceTxId = n
         ${field('Tanggal mulai', `<input class="input" type="date" name="start_date" id="start_date" value="${initialStart}" required>`)}
       </div>
       <div class="field-row">
-        ${field('Bunga/admin total (Rp)', `<input class="input input-money" name="fee_amount" id="fee_amount" inputmode="numeric" autocomplete="off" placeholder="0" value="${initialFee ? formatIDR(initialFee) : ''}">`)}
-        ${field('Angsuran per bulan (Rp)', `<input class="input input-money" name="monthly_amount" id="monthly_amount" inputmode="numeric" autocomplete="off" placeholder="0" value="${initialMonthly ? formatIDR(initialMonthly) : ''}">`)}
+        ${field('Bunga/admin (%)', `<input class="input" type="text" name="fee_rate" id="fee_rate" inputmode="decimal" autocomplete="off" placeholder="0" value="${initialFeeRateBps ? formatPercentBps(initialFeeRateBps) : ''}">`, '% dari total belanja. Boleh desimal, mis. 2,5. Maksimal 100%. Kosongkan bila tanpa bunga.')}
+        ${field('Angsuran per bulan (Rp)', `<input class="input input-money" name="monthly_amount" id="monthly_amount" inputmode="numeric" autocomplete="off" placeholder="0" value="${initialMonthly ? formatIDR(initialMonthly) : ''}">`, 'Otomatis dihitung dari total + bunga, bisa diedit manual.')}
       </div>
       ${field('Catatan', `<input class="input" name="note" maxlength="80" value="${escapeHtml(existing?.note || '')}" placeholder="Opsional">`)}
       <div class="card card-pad" data-preview></div>
@@ -1309,7 +1313,7 @@ export function openInstallmentForm(cardId, installmentId = null, sourceTxId = n
       const sourceSelect = content.querySelector('#source_tx_id');
       const principalInput = content.querySelector('#principal_amount');
       const tenorInput = content.querySelector('#tenor');
-      const feeInput = content.querySelector('#fee_amount');
+      const feeRateInput = content.querySelector('#fee_rate');
       const monthlyInput = content.querySelector('#monthly_amount');
       const startInput = content.querySelector('#start_date');
       const nameInput = content.querySelector('input[name="name"]');
@@ -1326,7 +1330,8 @@ export function openInstallmentForm(cardId, installmentId = null, sourceTxId = n
           return;
         }
         try {
-          const fee = parseRupiah(feeInput.value);
+          const bps = parsePercentBps(feeRateInput.value) ?? 0n;
+          const fee = feeFromRateBps(principal, bps);
           const schedule = buildInstallmentSchedule({
             principal, tenor, monthly, startDate: isoFromDate(startInput.value), fee
           });
@@ -1342,13 +1347,15 @@ export function openInstallmentForm(cardId, installmentId = null, sourceTxId = n
         }
       };
 
+      let monthlyManual = !!existing?.monthly_amount;
       const recalcMonthly = () => {
         const principal = sourceSelect?.value
           ? BigInt(S().transactions.find((tx) => tx.id === sourceSelect.value)?.amount || 0)
           : parseRupiah(principalInput.value);
         const tenor = Number(tenorInput.value || 0);
-        const fee = parseRupiah(feeInput.value);
-        if (principal > 0n && tenor > 0) {
+        const bps = parsePercentBps(feeRateInput.value) ?? 0n;
+        const fee = feeFromRateBps(principal, bps);
+        if (principal > 0n && tenor > 0 && !monthlyManual) {
           const total = principal + fee;
           monthlyInput.value = formatIDR(tenor === 1 ? total : total / BigInt(tenor));
         }
@@ -1370,8 +1377,8 @@ export function openInstallmentForm(cardId, installmentId = null, sourceTxId = n
 
       principalInput.addEventListener('input', recalcMonthly);
       tenorInput.addEventListener('input', recalcMonthly);
-      feeInput.addEventListener('input', recalcMonthly);
-      monthlyInput.addEventListener('input', previewHtml);
+      feeRateInput.addEventListener('input', recalcMonthly);
+      monthlyInput.addEventListener('input', () => { monthlyManual = true; previewHtml(); });
       startInput.addEventListener('change', previewHtml);
 
       if (initialSource) {
@@ -1409,7 +1416,9 @@ export function openInstallmentForm(cardId, installmentId = null, sourceTxId = n
             : parseRupiah(data.get('principal_amount'));
         if (principal <= 0n) throw new Error('Total belanja harus lebih dari 0.');
         const monthly = parseRupiah(data.get('monthly_amount'));
-        const fee = parseRupiah(data.get('fee_amount'));
+        const feeRateBps = parsePercentBps(data.get('fee_rate'));
+        if (feeRateBps === null) throw new Error('Bunga/admin (%) tidak valid. Maksimal 100%.');
+        const fee = feeFromRateBps(principal, feeRateBps);
         const schedule = buildInstallmentSchedule({
           principal, tenor, monthly, startDate: isoFromDate(startRaw), fee
         });
@@ -1461,6 +1470,7 @@ export function openInstallmentForm(cardId, installmentId = null, sourceTxId = n
           monthly_amount: monthly,
           total_amount: schedule.total,
           fee_amount: schedule.fee,
+          fee_rate_bps: Number(feeRateBps),
           start_date: isoFromDate(startRaw),
           status: existing?.status || 'active',
           source_transaction_id: linkedTx.id,
@@ -1540,6 +1550,7 @@ export function openInstallmentDetail(installmentId) {
       <div class="list-row"><div class="row-main"><div class="row-sub">Total belanja</div><div class="row-title tabular">${formatIDR(installment.principal_amount)}</div></div></div>
       <div class="list-row"><div class="row-main"><div class="row-sub">Total pembayaran</div><div class="row-title tabular">${formatIDR(state.totalAmount)}</div></div></div>
       <div class="list-row"><div class="row-main"><div class="row-sub">Bunga/admin</div><div class="row-title tabular">${formatIDR(installment.fee_amount || 0n)}</div></div></div>
+      <div class="list-row"><div class="row-main"><div class="row-sub">Bunga/admin (%)</div><div class="row-title tabular">${formatPercentBps(installment.fee_rate_bps ?? computeFeeRateBps(installment.principal_amount || 0n, installment.fee_amount || 0n))}%</div></div></div>
       <div class="list-row"><div class="row-main"><div class="row-sub">Angsuran per bulan</div><div class="row-title tabular">${formatIDR(installment.monthly_amount)}</div></div></div>
       <div class="list-row"><div class="row-main"><div class="row-sub">Sisa pokok (mengurangi limit)</div><div class="row-title tabular">${formatIDR(state.remainingPrincipal)}</div></div></div>
       <div class="list-row"><div class="row-main"><div class="row-sub">Jatuh tempo berikutnya</div><div class="row-title">${state.nextDueDate ? formatDate(state.nextDueDate, user().date_format) : '—'}</div></div></div>

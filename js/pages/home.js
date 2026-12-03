@@ -61,7 +61,15 @@ export function renderHome() {
 
 function summaryHtml(cash, current, previous, pockets, balances, goals, recent) {
   const cards = cardBalances(S().creditCards, S().transactions);
+  const installmentData = installmentSummary(S().cardInstallments, S().cardInstallmentEntries, S().transactions);
+  const cardBillTotal = S().creditCards.reduce((sum, card) => {
+    const rollup = installmentData.byCard.get(card.id) || null;
+    const s = cardBillSummary(card, S().transactions, rollup);
+    return sum + s.regularPositive + s.due;
+  }, 0n);
   return `
+    <div class="home-summary">
+    <div class="home-kpis">
     <div class="hero">
       <div class="hero-label">TOTAL SALDO KAS</div>
       <div class="hero-amount">${formatIDR(cash)}</div>
@@ -74,6 +82,8 @@ function summaryHtml(cash, current, previous, pockets, balances, goals, recent) 
       <div class="stat-card"><div class="stat-label">${icon('arrow-down-left')} Pemasukan</div><div class="stat-value">${formatIDR(current.income)}</div>${deltaHtml(current.income, previous.income)}</div>
       <div class="stat-card"><div class="stat-label">${icon('arrow-up-right')} Pengeluaran</div><div class="stat-value">${formatIDR(current.expense)}</div>${deltaHtml(current.expense, previous.expense)}</div>
     </div>
+    <div class="stat-card kpi-extra"><div class="stat-label">${icon('credit-card')} Tagihan kartu</div><div class="stat-value">${formatIDR(cardBillTotal)}</div><div class="stat-delta">termasuk cicilan</div></div>
+    </div>
     ${sectionHead('Aksi cepat')}
     <div class="quick-actions">
       <button class="quick-btn" data-action="add-income">${icon('arrow-down-left')}<span>Masuk</span></button>
@@ -82,6 +92,7 @@ function summaryHtml(cash, current, previous, pockets, balances, goals, recent) 
       <button class="quick-btn" data-action="add-receivable">${icon('handshake')}<span>Piutang</span></button>
       <button class="quick-btn" data-action="transfer">${icon('arrow-left-right')}<span>Transfer</span></button>
     </div>
+    <div class="home-two-col"><div class="home-col-main">
     ${sectionHead('Wallet saya', `<a class="section-link" href="#pockets" data-money-tab="wallet">Lihat semua ${icon('chevron-right')}</a>`)}
     ${pockets.length ? `<div class="card">${pockets.map((p) => {
       const balance = balances.get(p.id) || 0n;
@@ -124,8 +135,11 @@ function summaryHtml(cash, current, previous, pockets, balances, goals, recent) 
         <span class="row-chevron">${icon('chevron-right')}</span>
       </div>`;
     }).join('')}</div>` : `<div class="card card-pad"><div class="row-sub">Belum ada kantong. Buat rencana dana masa depan di menu Uang.</div></div>`}
+    </div><div class="home-col-side">
     ${sectionHead('Transaksi terbaru', `<a class="section-link" href="#transactions">Lihat semua ${icon('chevron-right')}</a>`)}
-    ${recent.length ? `<div class="card">${recent.map((t) => transactionRow(t)).join('')}</div>` : emptyState('receipt-text', 'Belum ada transaksi', 'Catatan keuanganmu akan muncul di sini setelah transaksi pertama.', `<button class="btn btn-primary" data-action="add-expense">${icon('plus')} Catat transaksi</button>`)}`;
+    ${recent.length ? `<div class="card">${recent.map((t) => transactionRow(t)).join('')}</div>` : emptyState('receipt-text', 'Belum ada transaksi', 'Catatan keuanganmu akan muncul di sini setelah transaksi pertama.', `<button class="btn btn-primary" data-action="add-expense">${icon('plus')} Catat transaksi</button>`)}
+    </div></div>
+    </div>`;
 }
 
 function analyticsHtml() {

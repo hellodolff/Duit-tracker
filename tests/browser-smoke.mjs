@@ -177,7 +177,7 @@ try {
   await page.locator('#sheet input[name="name"]').fill('Belanja Handphone');
   await page.locator('#sheet input[name="principal_amount"]').fill('100000');
   await page.locator('#sheet input[name="tenor"]').fill('2');
-  await page.locator('#sheet input[name="fee_amount"]').fill('0');
+  await page.locator('#sheet input[name="fee_rate"]').fill('0');
   await page.locator('#sheet input[name="monthly_amount"]').fill('50000');
   await page.locator('#sheet input[name="start_date"]').fill('2026-12-01');
   await submitSheet();

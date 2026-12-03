@@ -67,6 +67,17 @@ a { color: inherit; text-decoration: none; }
 h1, h2, h3, p { margin: 0; }
 svg { display: block; }
 
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 520px;
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0 auto;
+  background: var(--bg);
+}
+
 .app-root {
   width: 100%;
   max-width: 520px;
@@ -79,6 +90,12 @@ svg { display: block; }
   flex-direction: column;
   overflow: hidden;
 }
+
+.nav-brand { display: none; }
+.nav-add { display: none; }
+/* Pembungkus desktop tidak mengubah tata letak mobile. */
+.home-kpis, .home-two-col, .home-col-main, .home-col-side { display: contents; }
+.kpi-extra { display: none; }
 
 /* Konten yang scroll, bukan body. Ini yang membuat nav bawah tetap terkunci
    walau viewport Safari/iOS berubah saat address bar disembunyikan. */
@@ -337,6 +354,87 @@ textarea.input { min-height: 80px; resize: vertical; }
 
 @media (min-width: 521px) {
   .app-root { border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+}
+
+/* ============ Tampilan desktop (website, mobile tidak berubah) ============ */
+@media (min-width: 900px) {
+  html { overflow-y: auto; }
+  body {
+    height: auto; min-height: 100dvh;
+    overflow-y: auto; overflow-x: hidden;
+    padding: 28px 24px;
+    background: #141922;
+  }
+  body.sheet-open { overflow-y: auto; }
+
+  .app-shell {
+    max-width: 1180px;
+    flex: 0 0 auto;
+    min-height: 0;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, .30);
+    overflow: visible;
+  }
+  .app-root { max-width: none; overflow: visible; border: 0 !important; border-radius: 0 0 24px 24px; }
+  .app-root .page { overflow-y: visible; padding: 24px 28px 56px; }
+  .app-root .page-auth { padding-top: 48px; }
+
+  /* Navigasi pindah ke atas, lima menu yang sama. */
+  .bottom-nav {
+    order: -1;
+    width: auto; max-width: none; margin: 0;
+    display: flex; align-items: center; gap: 6px;
+    background: var(--surface);
+    border-top: 0; border-bottom: 1px solid var(--border);
+    border-radius: 24px 24px 0 0;
+    padding: 12px 20px;
+    position: sticky; top: 0; z-index: 50;
+  }
+  .bottom-nav .nav-item {
+    flex-direction: row; flex: 0 0 auto;
+    gap: 7px; padding: 9px 14px; border-radius: 11px;
+    font-size: 13px; min-height: 42px; white-space: nowrap;
+  }
+  .bottom-nav .nav-item svg { width: 18px; height: 18px; }
+  .nav-brand { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; letter-spacing: -.2px; margin-right: 12px; white-space: nowrap; }
+  .nav-brand .nav-logo { width: 30px; height: 30px; border-radius: 9px; background: var(--primary); color: #fff; display: grid; place-items: center; font-style: normal; font-size: 12px; font-weight: 800; }
+  .nav-add {
+    display: inline-flex; align-items: center; gap: 6px; margin-left: auto;
+    border: 0; border-radius: 11px; min-height: 42px; padding: 9px 15px;
+    background: var(--primary); color: #fff; font-size: 13px; font-weight: 650;
+  }
+  .nav-add svg { width: 17px; height: 17px; }
+  .fab { display: none !important; }
+
+  /* Konten lebih lebar dan multi-kolom. */
+  .page .stat-grid { grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .quick-actions { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+  .home-summary { display: block; }
+  .home-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+  .home-kpis .hero { margin-bottom: 0; }
+  .home-kpis .stat-grid { display: contents; }
+  .kpi-extra { display: block; }
+  .home-col-main, .home-col-side { display: block; min-width: 0; }
+  .home-two-col { display: grid; grid-template-columns: 1.1fr 1fr; gap: 16px; align-items: start; }
+
+  .card + .card { margin-top: 12px; }
+  .section-head { margin: 22px 0 12px; }
+
+  /* Sheet jadi modal tengah di desktop. */
+  .sheet-panel {
+    top: 50%; bottom: auto; left: 50%;
+    transform: translate(-50%, -46%) scale(.98);
+    width: min(560px, calc(100vw - 48px)); max-width: 560px; max-height: 86dvh;
+    border-radius: 24px; padding: 18px 22px 24px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, .35);
+    opacity: 0; transition: transform .2s ease, opacity .2s ease;
+  }
+  .sheet.is-open .sheet-panel { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+  .sheet-grab { display: none; }
+
+  .toast-root { max-width: 480px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

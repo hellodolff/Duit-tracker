@@ -180,7 +180,7 @@ function exportData() {
     rows.push([
       'cicilan', item.id, formatDate(item.start_date, 'YYYY-MM-DD'), item.name,
       cardName(item.credit_card_id), item.principal_amount.toString(),
-      `status:${status};tenor:${item.tenor};angsuran:${item.monthly_amount};total:${item.total_amount};fee:${item.fee_amount};sisa:${state?.remainingAmount || 0n}`
+      `status:${status};tenor:${item.tenor};angsuran:${item.monthly_amount};total:${item.total_amount};fee:${item.fee_amount};fee_rate_bps:${item.fee_rate_bps ?? 0};sisa:${state?.remainingAmount || 0n}`
     ]);
   }
   const sortedInstallmentEntries = [...S().cardInstallmentEntries].sort((a, b) => {

@@ -144,6 +144,7 @@ create table if not exists public.card_installments (
   monthly_amount bigint not null check (monthly_amount > 0),
   total_amount bigint not null check (total_amount > 0),
   fee_amount bigint not null default 0 check (fee_amount >= 0),
+  fee_rate_bps integer not null default 0 check (fee_rate_bps between 0 and 10000),
   start_date date not null,
   status text not null default 'active' check (status in ('active','cancelled')),
   source_transaction_id uuid references public.transactions(id) on delete set null,
@@ -166,6 +167,11 @@ create table if not exists public.card_installment_entries (
   updated_at timestamptz not null default now(),
   unique (installment_id, sequence)
 );
+
+-- Migrasi kompatibel: rate bunga sebagai persen integer bps (10000 = 100%).
+alter table public.card_installments add column if not exists fee_rate_bps integer not null default 0;
+alter table public.card_installments drop constraint if exists card_installments_fee_rate_bps_check;
+alter table public.card_installments add constraint card_installments_fee_rate_bps_check check (fee_rate_bps between 0 and 10000);
 
 create index if not exists idx_card_installments_card on public.card_installments(credit_card_id);
 create index if not exists idx_card_installment_entries_installment on public.card_installment_entries(installment_id, sequence);

@@ -284,6 +284,49 @@ export function addMonthsClamped(iso, months) {
 
 // Jadwal angsuran memakai total pembayaran (pokok + fee) dan sisanya menjadi
 // angsuran terakhir. Sisa pembulatan selalu ditangkap oleh angsuran final.
+// Bunga cicilan berbasis persen dari total belanja (pokok).
+// Rate disimpan sebagai integer basis points: 100 bps = 1%, 10000 bps = 100%.
+export const FEE_RATE_SCALE = 10000n;
+export const FEE_RATE_MAX_BPS = 10000n;
+
+// Parse input persen (mis. "2", "2,5", "2.5", "2,55%", kosong => 0) menjadi bps integer.
+// Mengembalikan null bila format salah atau > 100%. Presisi maksimal 0,01% (1 bps).
+export function parsePercentBps(input) {
+  const raw = String(input ?? '').trim().replace(/\s/g, '').replace(/%/g, '').replace(',', '.');
+  if (raw === '') return 0n;
+  if (!/^\d+(\.\d{0,2})?$/.test(raw) && !/^\.\d{1,2}$/.test(raw) && !/^\d+\.$/.test(raw)) return null;
+  const [whole = '0', frac = ''] = raw.split('.');
+  const bps = BigInt(whole || '0') * 100n + BigInt((frac + '00').slice(0, 2) || '0');
+  if (bps > FEE_RATE_MAX_BPS) return null;
+  return bps;
+}
+
+// Format bps integer menjadi string persen Indonesia tanpa nol berlebih. 250 -> "2,5", 500 -> "5".
+export function formatPercentBps(bps) {
+  const n = big(bps);
+  const whole = n / 100n;
+  const frac = n % 100n;
+  if (frac === 0n) return whole.toString();
+  const f = frac.toString().padStart(2, '0').replace(/0$/, '');
+  return `${whole},${f}`;
+}
+
+// Bunga Rupiah = round(pokok * bps / 10000). BIGINT saja, tidak ada floating-point.
+export function feeFromRateBps(principal, feeRateBps) {
+  const pokok = big(principal);
+  const bps = big(feeRateBps);
+  if (pokok <= 0n || bps <= 0n) return 0n;
+  return roundDiv(pokok * bps, FEE_RATE_SCALE);
+}
+
+// Kembali ke rate bps dari bunga Rupiah lama (untuk kompatibilitas data lama).
+export function computeFeeRateBps(principal, feeAmount) {
+  const pokok = big(principal);
+  const biaya = big(feeAmount);
+  if (pokok <= 0n || biaya <= 0n) return 0n;
+  return roundDiv(biaya * FEE_RATE_SCALE, pokok);
+}
+
 export function buildInstallmentSchedule({ principal, tenor, monthly, startDate, fee = 0n }) {
   const pokok = big(principal);
   const angsuran = big(monthly);

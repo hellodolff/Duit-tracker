@@ -1,10 +1,10 @@
 import { DB_STORES } from './constants.js';
-import { computePocketBalances } from './finance.js';
+import { computePocketBalances, computeFeeRateBps } from './finance.js';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, MODE } from './config.js';
 import { uuid } from './utils.js';
 
 const DB_NAME = 'ruang-uang';
-const DB_VERSION = 4;
+const DB_VERSION = 5;
 
 const request = (req) => new Promise((resolve, reject) => {
   req.onsuccess = () => resolve(req.result);
@@ -121,6 +121,18 @@ export function createLocalDB() {
             if (!store.indexNames.contains('installment_id') && name === 'card_installment_entries') store.createIndex('installment_id', 'installment_id');
           }
           if (event.oldVersion < 2) migrateLegacyTargets(tx);
+          if (event.oldVersion >= 4 && event.oldVersion < 5 && db.objectStoreNames.contains('card_installments')) {
+            // v5: simpan bunga cicilan sebagai persen integer bps. Backfill dari data lama.
+            const store = tx.objectStore('card_installments');
+            const backfill = store.getAll();
+            backfill.onsuccess = () => {
+              for (const item of backfill.result) {
+                if (item.fee_rate_bps !== undefined) continue;
+                const rate = computeFeeRateBps(item.principal_amount || 0n, item.fee_amount || 0n);
+                store.put({ ...item, fee_rate_bps: Number(rate) });
+              }
+            };
+          }
         };
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);

@@ -3,6 +3,8 @@
 Aplikasi pencatatan keuangan pribadi, mobile-first (iPhone), PWA, tanpa framework.
 Semua nominal uang disimpan dan dihitung sebagai bilangan bulat Rupiah (BIGINT), bukan floating-point.
 
+**Responsif:** di bawah ~900px memakai layout mobile/PWA (shell 520px, bottom nav, FAB, sheet dari bawah); di layar ≥900px berubah jadi **website desktop** — lima menu yang sama berpindah ke top navigation, panel aplikasi terang mengambang di atas kanvas gelap, konten multi-kolom (4 kartu ringkasan, dua kolom, grid), tombol `Tambah`, dan sheet menjadi modal tengah. Tidak ada menu baru; `data-nav` lima menu tetap sama.
+
 ## Menjalankan
 
 Butuh Node.js 18+.
@@ -30,6 +32,8 @@ Menu **Uang** punya tiga tab:
 - **Kartu** mencatat kartu kredit sebagai kewajiban, bukan dompet. **Belanja kartu** menambah tagihan tanpa mengurangi kas; **refund** mengurangi tagihan; **bayar tagihan** mengurangi kas wallet dan tagihan sekaligus. Limit tersedia = limit kartu - tagihan berjalan - sisa pokok cicilan yang belum dibayar.
 
 Fitur **cicilan** memungkinkan pembelian baru atau konversi belanja kartu yang sudah ada menjadi angsuran. Tagihan reguler hanya menampung angsuran bulan berjalan yang belum dibayar; sisa pokok cicilan mengurangi limit tersedia. Pembayaran angsuran mengurangi kas wallet dan menandai angsuran sesuai jadwal. Selisih pembulatan dirata ke angsuran terakhir. Cicilan yang sudah punya pembayaran tidak bisa diubah/dibatalkan secara bebas.
+
+**Bunga cicilan berbasis persen.** Input bunga/admin memakai persen dari total belanja (`% dari total belanja`, bukan nominal Rupiah), boleh desimal (mis. `2,5`), maksimal `100`. Angsuran per bulan dihitung otomatis dari `(pokok + bunga) ÷ tenor` tetapi tetap bisa diedit manual; sisa pembulatan selalu masuk ke angsuran terakhir dan angsuran terakhir harus > 0. Uang tetap BIGINT-only tanpa floating-point: rate disimpan sebagai integer basis points (`fee_rate_bps`, `10000` = `100%`, `500` = `5%`), bunga = `round(pokok × bps ÷ 10.000)`, dan `fee_amount` (Rupiah) tetap disimpan untuk rumus & kompatibilitas data lama. Data cicilan lama yang hanya punya `fee_amount` tetap terbaca; `fee_rate_bps` di-backfill otomatis (IndexedDB v5; Supabase `alter table ... add column fee_rate_bps`). Kolom CSV `fee_rate_bps` ikut diekspor.
 
 Menarik dana dari kantong mengembalikannya menjadi dana tersedia di wallet. Dana yang sudah dialokasikan tidak bisa dipakai untuk pengeluaran, transfer, utang, piutang, atau investasi sampai ditarik kembali.
 
