@@ -294,8 +294,10 @@ svg { display: block; }
 .sheet-content h3 { font-size: 14px; font-weight: 650; }
 .confirm-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
 
-.field { margin-bottom: 14px; }
+.field { margin-bottom: 14px; min-width: 0; }
 .field label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+/* Pesan/hint di bawah kolom, responsif mengecil ikut lebar. */
+.field .row-sub { display: block; font-size: 11px; line-height: 1.45; color: var(--muted); margin-top: 5px; overflow-wrap: anywhere; }
 .input, .select, textarea.input {
   width: 100%; min-height: 46px; border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface); padding: 10px 12px; outline: none; font-size: 15px;
@@ -303,7 +305,9 @@ svg { display: block; }
 .input:focus, .select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 textarea.input { min-height: 80px; resize: vertical; }
 .input-money { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
-.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+/* Baris dua kolom responsif: mengecil menjadi satu kolom di layar sempit. */
+.field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 12px; }
+.field-row > .field { margin-bottom: 14px; }
 .form-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
 .form-error { color: var(--danger); font-size: 12px; margin-top: 6px; min-height: 16px; }
 
