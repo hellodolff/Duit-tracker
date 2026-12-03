@@ -1560,7 +1560,7 @@ export function openInstallmentDetail(installmentId) {
       ${installment.status === 'active' && !hasPayments ? `<button class="btn btn-ghost" data-action="edit-installment" data-id="${installment.id}">${icon('pencil')} Ubah</button>` : ''}
     </div>
     ${installment.status === 'active' && hasPayments ? `<button class="btn btn-danger btn-block" style="margin-top:10px" data-action="cancel-installment" data-id="${installment.id}">${icon('circle-slash')} Hentikan cicilan</button>` : ''}
-    ${installment.status === 'active' && !hasPayments ? `<button class="btn btn-danger btn-block" style="margin-top:10px" data-action="delete-installment" data-id="${installment.id}">${icon('trash-2')} Hapus cicilan</button>` : ''}
+    <button class="btn btn-danger btn-block" style="margin-top:10px" data-action="delete-installment" data-id="${installment.id}">${icon('trash-2')} Hapus cicilan</button>
     ${sectionTitleHtml('Jadwal angsuran')}
     <div class="card">${scheduleRows}</div>`;
   openSheet(html, {
@@ -1575,8 +1575,17 @@ export function openInstallmentDetail(installmentId) {
         openInstallmentForm(installment.credit_card_id, installment.id);
       });
       content.querySelector('[data-action="delete-installment"]')?.addEventListener('click', async () => {
+        const entryIds = installmentEntriesFor(installment.id).map((entry) => entry.id);
+        const paymentTxs = S().transactions.filter(
+          (tx) => tx.type === 'card_installment_payment' && entryIds.includes(tx.ref_id)
+        );
+        const paidCount = paymentTxs.length;
         const ok = await confirmDialog(
-          `Hapus cicilan "${installment.name}"? Transaksi belanja cicilan ikut dihapus atau dikembalikan ke tagihan reguler.`,
+          `Hapus cicilan "${installment.name}"? Jadwal + transaksi belanja cicilan dihapus/dikembalikan ke tagihan reguler.` +
+            (paidCount
+              ? ` ${paidCount} pembayaran angsuran ikut dihapus dan kas dihitung ulang (dana yang sudah dibayar kembali ke wallet).`
+              : '') +
+            ' Tindakan ini tidak bisa dibatalkan.',
           { danger: true, confirmLabel: 'Hapus' }
         );
         if (!ok) return;
@@ -1584,18 +1593,20 @@ export function openInstallmentDetail(installmentId) {
         const puts = {};
         const deletes = {
           card_installments: [installment.id],
-          card_installment_entries: installmentEntriesFor(installment.id).map((entry) => entry.id)
+          card_installment_entries: entryIds
         };
+        // Buang pembayaran angsuran terkait; saldo wallet dihitung ulang.
+        const txDeletes = paymentTxs.map((tx) => tx.id);
         if (linkedTx) {
           if (installment.converted) {
-            puts.transactions = [{
-              ...linkedTx, type: 'card_charge', ref_id: null, updated_at: nowISO()
-            }];
+            // Kembalikan ke belanja kartu biasa (tagihan reguler) bila semula konversi.
+            puts.transactions = [{ ...linkedTx, type: 'card_charge', ref_id: null, updated_at: nowISO() }];
           } else {
-            deletes.transactions = [linkedTx.id];
+            txDeletes.push(linkedTx.id);
           }
         }
-        await db.commit({ puts, deletes });
+        if (txDeletes.length) deletes.transactions = txDeletes;
+        await db.commit({ puts, deletes, recalc: true });
         await done('Cicilan dihapus.');
       });
       content.querySelector('[data-action="cancel-installment"]')?.addEventListener('click', async () => {
