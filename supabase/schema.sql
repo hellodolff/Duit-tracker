@@ -120,6 +120,9 @@ alter table public.transactions add constraint transactions_type_check check (ty
   'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
 ));
 alter table public.transactions drop constraint if exists transactions_card_shape_check;
+-- NOT VALID: jangan gagalkan saat ada data lama yang melanggar; baris baru tetap dicek.
+-- Setelah membersihkan data lama, jalankan:
+--   alter table public.transactions validate constraint transactions_card_shape_check;
 alter table public.transactions add constraint transactions_card_shape_check check (
   (type in ('card_charge','card_refund') and credit_card_id is not null and pocket_id is null)
   or (type in ('card_payment') and credit_card_id is not null and pocket_id is not null)
@@ -130,7 +133,7 @@ alter table public.transactions add constraint transactions_card_shape_check che
     'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
     'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
   ) and credit_card_id is null)
-);
+) not valid;
 
 -- Cicilan kartu: satu baris induk menyimpan pokok dan skema pembayaran,
 -- satu baris per angsuran menyimpan jadwal dan pembayaran tiap bulan.
