@@ -17,7 +17,8 @@ const TYPE_FILTERS = [
   { id: 'debt', label: 'Utang' },
   { id: 'receivable', label: 'Piutang' },
   { id: 'invest', label: 'Investasi' },
-  { id: 'card', label: 'Kartu' }
+  { id: 'card', label: 'Kartu' },
+  { id: 'adjustment', label: 'Penyesuaian' }
 ];
 
 function matchesType(tx, filter) {
@@ -26,6 +27,7 @@ function matchesType(tx, filter) {
   if (filter === 'receivable') return tx.type.startsWith('receivable_');
   if (filter === 'invest') return tx.type.startsWith('invest_');
   if (filter === 'card') return tx.type.startsWith('card_');
+  if (filter === 'adjustment') return tx.type.startsWith('adjustment_');
   return tx.type === filter;
 }
 

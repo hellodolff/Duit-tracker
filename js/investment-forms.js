@@ -163,8 +163,8 @@ export function openInvestmentTxForm(kind, investmentId) {
           txRow.amount = amount;
           const ledger = {
             id: uuid(), user_id: user().id, type: kind === 'buy' ? 'invest_buy' : 'invest_sell',
-            amount, category_id: null, pocket_id: pocketId, to_pocket_id: null, date,
-            note: `${kind === 'buy' ? 'Beli' : 'Jual'} ${inv.name}`, ref_id: txRow.id,
+            amount, category_id: null, pocket_id: pocketId, to_pocket_id: null, credit_card_id: null,
+            date, note: `${kind === 'buy' ? 'Beli' : 'Jual'} ${inv.name}`, ref_id: txRow.id,
             created_at: nowISO(), updated_at: nowISO()
           };
           projectedBalances(S().pockets, S().transactions, ledger, {
@@ -202,7 +202,7 @@ export function openInvestmentDetail(id) {
       <div class="row-sub mt-8">Harga per unit</div><div style="font-weight:650">${formatIDR(inv.current_price)}</div>
       <div class="row-sub mt-8">Return</div><div style="font-weight:650" class="${metrics.returnPct >= 0 ? 'text-success' : 'text-danger'}">${metrics.returnPct.toFixed(1)}%</div>
     </div>
-    <div class="form-actions" style="grid-template-columns:repeat(3,1fr)">
+    <div class="form-actions cols-3">
       <button class="btn btn-primary" data-action="invest-buy" data-id="${inv.id}">${icon('plus')} Beli</button>
       <button class="btn btn-ghost" data-action="invest-sell" data-id="${inv.id}">${icon('arrow-up-right')} Jual</button>
       <button class="btn btn-ghost" data-action="invest-price" data-id="${inv.id}">${icon('refresh-cw')} Harga</button>

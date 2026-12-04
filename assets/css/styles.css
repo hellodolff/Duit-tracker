@@ -126,7 +126,7 @@ svg { display: block; }
   margin-bottom: 14px;
 }
 .hero-label { font-size: 12px; opacity: .75; letter-spacing: .3px; }
-.hero-amount { font-size: 32px; font-weight: 700; letter-spacing: -1px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.hero-amount { font-size: clamp(24px, 8vw, 32px); font-weight: 700; letter-spacing: -.8px; margin-top: 4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .hero-foot { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.2); }
 .hero-foot div { flex: 1 1 54px; min-width: 54px; }
 .hero-foot span { display: block; font-size: 11px; opacity: .75; }
@@ -136,7 +136,7 @@ svg { display: block; }
 .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
 .stat-label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .stat-label svg { width: 14px; height: 14px; }
-.stat-value { font-size: 18px; font-weight: 650; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.stat-value { font-size: clamp(15px, 4.4vw, 18px); font-weight: 650; margin-top: 6px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stat-delta { font-size: 11px; margin-top: 4px; color: var(--muted); }
 .delta-up { color: var(--success); }
 .delta-down { color: var(--danger); }
@@ -171,15 +171,15 @@ svg { display: block; }
 .row-main { flex: 1; min-width: 0; }
 .row-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-sub { font-size: 12px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row-end { text-align: right; flex: 0 0 auto; }
-.row-amount { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.row-end { text-align: right; flex: 0 0 auto; min-width: 0; max-width: 48%; }
+.row-amount { font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row-amount.in { color: var(--success); }
 .row-amount.out { color: var(--ink); }
 .row-amount.neutral { color: var(--muted); }
 .row-chevron { color: var(--muted); margin-left: 2px; }
 .row-chevron svg { width: 16px; height: 16px; }
 
-.quick-actions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.quick-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(60px, 1fr)); gap: 6px; }
 .quick-btn {
   background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
   min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
@@ -250,8 +250,8 @@ svg { display: block; }
 .credit-card .cc-name { font-size: 13px; font-weight: 700; letter-spacing: .2px; }
 .credit-card .cc-top svg { width: 22px; height: 22px; opacity: .9; }
 .credit-card .cc-bill-label { font-size: 10px; opacity: .75; margin-top: 16px; text-transform: uppercase; letter-spacing: .4px; }
-.credit-card .cc-bill { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
-.credit-card .cc-foot { display: flex; justify-content: space-between; gap: 10px; font-size: 10px; opacity: .85; margin-top: 12px; }
+.credit-card .cc-bill { font-size: clamp(20px, 6vw, 24px); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.5px; overflow-wrap: anywhere; }
+.credit-card .cc-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 10px; font-size: 10px; opacity: .85; margin-top: 12px; }
 
 .bottom-nav {
   position: relative; z-index: 40; flex: 0 0 auto;
@@ -308,10 +308,12 @@ textarea.input { min-height: 80px; resize: vertical; }
 /* Baris dua kolom responsif: mengecil menjadi satu kolom di layar sempit. */
 .field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 12px; }
 .field-row > .field { margin-bottom: 14px; }
-.form-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 20px; }
+/* Tombol aksi otomatis satu baris bila cukup, turun baris di layar sempit. */
+.form-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 20px; }
+.form-actions.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .form-error { color: var(--danger); font-size: 12px; margin-top: 6px; min-height: 16px; }
 
-.type-picker { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.type-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .type-option {
   border: 1px solid var(--border); background: var(--surface); border-radius: 12px;
   min-height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
@@ -389,7 +391,7 @@ textarea.input { min-height: 80px; resize: vertical; }
   .bottom-nav {
     order: -1;
     width: auto; max-width: none; margin: 0;
-    display: flex; align-items: center; gap: 6px;
+    display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
     background: var(--surface);
     border-top: 0; border-bottom: 1px solid var(--border);
     border-radius: 24px 24px 0 0;
@@ -439,6 +441,20 @@ textarea.input { min-height: 80px; resize: vertical; }
   .sheet-grab { display: none; }
 
   .toast-root { max-width: 480px; }
+}
+
+/* Layar sangat sempit: tombol tiga kolom boleh mengecil tanpa overflow. */
+@media (max-width: 480px) {
+  .form-actions.cols-3 { grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
+  .form-actions.cols-3 .btn { padding: 0 10px; font-size: 13px; gap: 6px; }
+  .hero { padding: 18px 16px; }
+  .page { padding-left: 12px; padding-right: 12px; }
+  .sheet-panel { padding-left: 14px; padding-right: 14px; }
+}
+
+/* Desktop sempit: sembunyikan merek agar lima menu + Tambah tetap satu baris. */
+@media (min-width: 900px) and (max-width: 1040px) {
+  .nav-brand { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

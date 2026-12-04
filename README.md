@@ -31,6 +31,8 @@ Menu **Uang** punya tiga tab:
 - **Kantong** menyimpan rencana dana masa depan seperti dana darurat atau tabungan berikutnya. **Isi kantong** memindahkan sebagian dana tersedia dari wallet ke kantong. Ini bukan pemasukan/pengeluaran dan tidak mengubah total kas.
 - **Kartu** mencatat kartu kredit sebagai kewajiban, bukan dompet. **Belanja kartu** menambah tagihan tanpa mengurangi kas; **refund** mengurangi tagihan; **bayar tagihan** mengurangi kas wallet dan tagihan sekaligus. Limit tersedia = limit kartu - tagihan berjalan - sisa pokok cicilan yang belum dibayar.
 
+Di detail wallet ada **Sesuaikan saldo**. Pilih **Set saldo baru**, **Tambah saldo**, atau **Kurangi saldo**; aplikasi menyimpan selisihnya sebagai transaksi `adjustment_in` / `adjustment_out`. Penyesuaian ini **hanya mengubah saldo wallet** dan tidak dihitung sebagai pemasukan atau pengeluaran, sehingga laporan arus kas, kategori, dan grafik pemasukan/pengeluaran tidak terpengaruh. Penyesuaian bisa diedit dan dihapus seperti transaksi lain; saldo dihitung ulang dari ledger.
+
 Fitur **cicilan** memungkinkan pembelian baru atau konversi belanja kartu yang sudah ada menjadi angsuran. Tagihan reguler hanya menampung angsuran bulan berjalan yang belum dibayar; sisa pokok cicilan mengurangi limit tersedia. Pembayaran angsuran mengurangi kas wallet dan menandai angsuran sesuai jadwal. Selisih pembulatan dirata ke angsuran terakhir. Cicilan yang sudah punya pembayaran tidak bisa diubah/dibatalkan secara bebas.
 
 **Bunga cicilan berbasis persen.** Input bunga/admin memakai persen dari total belanja (`% dari total belanja`, bukan nominal Rupiah), boleh desimal (mis. `2,5`), maksimal `100`. Angsuran per bulan dihitung otomatis dari `(pokok + bunga) ÷ tenor` tetapi tetap bisa diedit manual; sisa pembulatan selalu masuk ke angsuran terakhir dan angsuran terakhir harus > 0. Uang tetap BIGINT-only tanpa floating-point: rate disimpan sebagai integer basis points (`fee_rate_bps`, `10000` = `100%`, `500` = `5%`), bunga = `round(pokok × bps ÷ 10.000)`, dan `fee_amount` (Rupiah) tetap disimpan untuk rumus & kompatibilitas data lama. Data cicilan lama yang hanya punya `fee_amount` tetap terbaca; `fee_rate_bps` di-backfill otomatis (IndexedDB v5; Supabase `alter table ... add column fee_rate_bps`). Kolom CSV `fee_rate_bps` ikut diekspor.
@@ -165,9 +167,10 @@ Lakukan ini jika memakai login/cloud.
    supabase/policies.sql
    supabase/functions.sql
    supabase/fix-permissions.sql
+   supabase/fix-transactions.sql
    ```
 
-   `fix-permissions.sql` memberi grant tabel ke role `authenticated`. Tanpa ini, Supabase bisa mengembalikan **permission denied for table profiles** walaupun policy RLS sudah benar. Aman dijalankan ulang.
+   `fix-permissions.sql` memberi grant tabel ke role `authenticated`. Tanpa ini, Supabase bisa mengembalikan **permission denied for table profiles** walaupun policy RLS sudah benar. `fix-transactions.sql` membereskan constraint bentuk transaksi (error `23514` pada transaksi non-kartu). Keduanya aman dijalankan ulang.
 
 2. Di `js/config.js`, pastikan:
 
@@ -248,7 +251,7 @@ Lalu:
 
 Kalau UI lama masih muncul:
 
-1. Naikkan versi cache di baris pertama `sw.js`, misalnya `ruang-uang-v10` → `ruang-uang-v11`.
+1. Naikkan versi cache di baris pertama `sw.js`, misalnya `ruang-uang-v11` → `ruang-uang-v12`.
 2. Deploy ulang.
 3. Di browser, lakukan hard reload atau hapus app dari home screen lalu tambahkan lagi.
 
@@ -283,7 +286,7 @@ Langkah ini wajib karena file `js/` dan `assets/` tidak memakai nama file ber-ha
 - [ ] Service worker status **activated**
 - [ ] `manifest.json` dan ikon 192/512 bisa dibuka
 - [ ] `FILE_AUTH_ENABLED` sudah sesuai kebutuhan
-- [ ] Supabase SQL `schema.sql` → `policies.sql` → `functions.sql` → `fix-permissions.sql` sudah dijalankan
+- [ ] Supabase SQL `schema.sql` → `policies.sql` → `functions.sql` → `fix-permissions.sql` → `fix-transactions.sql` sudah dijalankan
 - [ ] Site URL dan Redirect URLs Supabase sudah memakai domain deployment
 - [ ] Tidak ada error di browser console
 - [ ] Transaksi inti + ekspor CSV sudah diuji dari HP
@@ -526,9 +529,10 @@ Secara default aplikasi berjalan lokal: IndexedDB + login PBKDF2-SHA256. Data te
 Untuk memakai Supabase:
 
 1. Buat project Supabase, lalu jalankan berurutan di SQL Editor:
-   `supabase/schema.sql`, `supabase/policies.sql`, `supabase/functions.sql`, `supabase/fix-permissions.sql`.
-   File terakhir mencegah error **permission denied for table profiles**.
-   Untuk database yang sudah pernah memakai versi sebelumnya, jalankan ulang keempat file dengan urutan yang sama. Migrasi bersifat idempotent dan akan menambahkan tabel `credit_cards`, tabel `card_installments`, tabel `card_installment_entries`, serta kolom `credit_card_id` pada transaksi.
+   `supabase/schema.sql`, `supabase/policies.sql`, `supabase/functions.sql`, `supabase/fix-permissions.sql`, `supabase/fix-transactions.sql`.
+   `fix-permissions.sql` mencegah error **permission denied for table profiles**; `fix-transactions.sql` merapikan constraint transaksi.
+   Untuk database yang sudah pernah memakai versi sebelumnya, jalankan ulang kelima file dengan urutan yang sama. Migrasi bersifat idempotent dan akan menambahkan tabel `credit_cards`, tabel `card_installments`, tabel `card_installment_entries`, serta kolom `credit_card_id` pada transaksi.
+   Jika muncul `23514: check constraint "transactions_card_shape_check" ... is violated`, jalankan `supabase/fix-transactions.sql`. File itu menormalkan baris non-kartu yang masih menyimpan `credit_card_id`, lalu memasang ulang constraint sebagai `NOT VALID` (baris baru tetap dicek) dan menambahkan tipe `adjustment_in` / `adjustment_out`.
 2. Isi `SUPABASE_URL` dan `SUPABASE_ANON_KEY` di `js/config.js` dengan **anon/public key** atau **publishable key** (jangan pernah service_role key).
 3. Di Supabase Dashboard → **Authentication → URL Configuration**, tambahkan origin yang dipakai ke **Redirect URLs**/Allow List: `http://localhost:4173`, `http://<IP-LAN>:4173`, domain deployment (`https://<NAMA>.vercel.app` / `https://<NAMA>.netlify.app`), dan `capacitor://localhost` jika sudah jadi app iOS. Tanpa ini, browser bisa menampilkan **Failed to fetch**.
 4. Muat ulang aplikasi. `MODE` akan otomatis berubah ke `supabase`. Klien Supabase sudah dibundel di `assets/js/supabase.js` (tidak bergantung CDN/esm.sh saat runtime). `npm run vendor:supabase` memperbarui bundel tersebut dari `@supabase/supabase-js` yang terpasang.
@@ -565,7 +569,7 @@ Aplikasi menerjemahkan error ini menjadi pesan yang menjelaskan penyebabnya.
 
 - Transfer = satu baris ledger yang mengurangi wallet sumber dan menambah wallet tujuan; total kas tidak berubah.
 - Utang, piutang, dan investasi tercatat sebagai jenis transaksi tersendiri, bukan pemasukan/pengeluaran konsumtif.
-- Saldo wallet selalu dihitung ulang dari seluruh ledger transaksi, bukan angka yang disjointi manual.
+- Saldo wallet selalu dihitung ulang dari seluruh ledger transaksi, bukan angka yang disjointi manual. Penyesuaian saldo manual disimpan sebagai `adjustment_in` / `adjustment_out` agar tetap bisa diaudit, tetapi tidak masuk pemasukan/pengeluaran.
 - Isi/tarik kantong hanya mengubah alokasi dana, bukan total kas. Dana tersedia = saldo wallet - dana yang dialokasikan ke kantong.
 - Kartu kredit adalah kewajiban: belanja/refund tidak mengubah kas, hanya `card_payment` yang mengurangi kas wallet. Tagihan = belanja - refund - pembayaran; net worth = kas + investasi + piutang - utang - tagihan kartu.
 - Saldo negatif ditolak kecuali diaktifkan di Profil & pengaturan.

@@ -96,7 +96,8 @@ create table if not exists public.transactions (
   type text not null check (type in (
     'income','expense','transfer','debt_disburse','debt_payment',
     'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
-    'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
+    'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment',
+    'adjustment_in','adjustment_out'
   )),
   amount bigint not null check (amount > 0),
   category_id text,
@@ -114,11 +115,23 @@ create table if not exists public.transactions (
 alter table public.transactions add column if not exists credit_card_id uuid references public.credit_cards(id) on delete restrict;
 alter table public.transactions alter column pocket_id drop not null;
 alter table public.transactions drop constraint if exists transactions_type_check;
+-- NOT VALID agar re-run aman bila ada tipe lama di luar daftar; baris baru tetap dicek.
 alter table public.transactions add constraint transactions_type_check check (type in (
   'income','expense','transfer','debt_disburse','debt_payment',
   'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
-  'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
-));
+  'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment',
+  'adjustment_in','adjustment_out'
+)) not valid;
+
+-- Bersihkan baris non-kartu lama yang masih menyimpan credit_card_id sebelum
+-- constraint bentuk transaksi dipasang ulang.
+update public.transactions
+   set credit_card_id = null
+ where type not in (
+   'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
+ )
+   and credit_card_id is not null;
+
 alter table public.transactions drop constraint if exists transactions_card_shape_check;
 -- NOT VALID: jangan gagalkan saat ada data lama yang melanggar; baris baru tetap dicek.
 -- Setelah membersihkan data lama, jalankan:
@@ -131,7 +144,8 @@ alter table public.transactions add constraint transactions_card_shape_check che
   or (type not in (
     'income','expense','transfer','debt_disburse','debt_payment',
     'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
-    'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
+    'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment',
+    'adjustment_in','adjustment_out'
   ) and credit_card_id is null)
 ) not valid;
 

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import pgQuery from 'libpg-query';
 
 const dir = new URL('../supabase/', import.meta.url);
-const files = ['schema.sql', 'policies.sql', 'functions.sql', 'fix-permissions.sql'];
+const files = ['schema.sql', 'policies.sql', 'functions.sql', 'fix-permissions.sql', 'fix-transactions.sql'];
 
 test('semua migrasi Supabase dapat di-parse Postgres', async () => {
   await pgQuery.loadModule();
@@ -50,4 +50,20 @@ test('migrasi Supabase menyertakan tabel, RLS, dan RPC kartu kredit', () => {
   assert.match(functions, /update public\.%I t set/);
   assert.match(read('fix-permissions.sql'), /'credit_cards'/);
   assert.match(read('fix-permissions.sql'), /'card_installments'/);
+});
+
+test('migrasi transaksi mendukung penyesuaian saldo dan normalisasi kartu', () => {
+  const read = (file) => fs.readFileSync(new URL(file, dir), 'utf8');
+  const schema = read('schema.sql');
+  const functions = read('functions.sql');
+  const fix = read('fix-transactions.sql');
+  for (const sql of [schema, fix]) {
+    assert.match(sql, /'adjustment_in'/);
+    assert.match(sql, /'adjustment_out'/);
+    assert.match(sql, /transactions_card_shape_check/);
+    assert.match(sql, /set credit_card_id = null/);
+  }
+  assert.match(functions, /'adjustment_in'/);
+  assert.match(functions, /'adjustment_out'/);
+  assert.match(functions, /jsonb_set\(v_row, '\{credit_card_id\}'/);
 });

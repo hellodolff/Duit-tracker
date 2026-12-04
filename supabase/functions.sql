@@ -5,8 +5,8 @@ begin
   update public.pockets p
      set balance = coalesce((
            select sum(case
-             when t.type in ('income','debt_disburse','receivable_payment','invest_sell') then t.amount
-             when t.type in ('expense','debt_payment','receivable_disburse','invest_buy','card_payment','card_installment_payment') then -t.amount
+             when t.type in ('income','debt_disburse','receivable_payment','invest_sell','adjustment_in') then t.amount
+             when t.type in ('expense','debt_payment','receivable_disburse','invest_buy','card_payment','card_installment_payment','adjustment_out') then -t.amount
              when t.type = 'transfer' and t.to_pocket_id = p.id then t.amount
              when t.type = 'transfer' and t.pocket_id = p.id then -t.amount
              else 0
@@ -41,6 +41,7 @@ declare
   v_rows jsonb;
   v_row jsonb;
   v_id uuid;
+  v_type text;
   v_cols text;
   v_updated integer;
   allowed text[] := array[
@@ -98,6 +99,23 @@ begin
       if (v_row->>'user_id') is null or (v_row->>'user_id')::uuid <> auth.uid() then
         raise exception 'Data bukan milik pengguna ini.';
       end if;
+
+      -- Normalisasi bentuk transaksi agar tidak melanggar transactions_card_shape_check.
+      -- Klien lama bisa mengirim kunci yang hilang/bernilai lama; paksa null sesuai tipe.
+      if v_table = 'transactions' then
+        v_type := coalesce(v_row->>'type', '');
+        if v_type not in (
+          'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
+        ) then
+          v_row := jsonb_set(v_row, '{credit_card_id}', 'null'::jsonb, true);
+          if v_type <> 'transfer' then
+            v_row := jsonb_set(v_row, '{to_pocket_id}', 'null'::jsonb, true);
+          end if;
+        elsif v_type in ('card_charge','card_refund','card_installment_charge') then
+          v_row := jsonb_set(v_row, '{pocket_id}', 'null'::jsonb, true);
+        end if;
+      end if;
+
       v_id := (v_row->>'id')::uuid;
       execute format(
         'update public.%I t set (%s) = (select %s from jsonb_populate_record(null::public.%I, $1)) where t.id = $2 and t.user_id = auth.uid()',

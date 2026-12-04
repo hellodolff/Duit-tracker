@@ -337,3 +337,35 @@ test('bunga cicilan persen integer bps tanpa floating-point', () => {
   assert.equal(schedule.entries[0].amount, 262500n);
   assert.equal(schedule.entries[11].amount, 262500n);
 });
+
+test('penyesuaian saldo mengubah kas tanpa dihitung pemasukan/pengeluaran', () => {
+  const rows = [
+    tx('t1', 'income', 1000000, 'cash'),
+    tx('t2', 'adjustment_in', 250000, 'cash'),
+    tx('t3', 'adjustment_out', 100000, 'cash')
+  ];
+  const balances = computePocketBalances(pockets, rows);
+  assert.equal(balances.get('cash'), 1150000n);
+  assert.equal(totalCash(balances), 1150000n);
+
+  const flow = cashFlow(rows, new Date('2026-01-01T00:00:00Z'), new Date('2026-02-01T00:00:00Z'));
+  assert.equal(flow.income, 1000000n);
+  assert.equal(flow.expense, 0n);
+  assert.equal(flow.net, 1000000n);
+
+  const projected = projectedBalances(pockets, rows, {
+    id: 't4', type: 'adjustment_out', amount: 150000n, pocket_id: 'cash'
+  });
+  assert.equal(projected.get('cash'), 1000000n);
+});
+
+test('penyesuaian keluar tidak boleh membuat saldo minus (kecuali diizinkan)', () => {
+  const rows = [tx('t1', 'income', 100000, 'cash')];
+  assert.throws(() => projectedBalances(pockets, rows, {
+    id: 't2', type: 'adjustment_out', amount: 150000n, pocket_id: 'cash'
+  }), /Saldo wallet tidak mencukupi/);
+  const allowed = projectedBalances(pockets, rows, {
+    id: 't2', type: 'adjustment_out', amount: 150000n, pocket_id: 'cash'
+  }, { allowNegative: true });
+  assert.equal(allowed.get('cash'), -50000n);
+});

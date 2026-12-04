@@ -160,7 +160,8 @@ export function openSimpleTransaction(type, txId = null, preset = {}) {
         if (!dateRaw) throw new Error('Tanggal wajib diisi.');
         const candidate = {
           id: tx?.id || newId(), user_id: user().id, type, amount, category_id: categoryId,
-          pocket_id: pocketId, to_pocket_id: null, date: isoFromDate(dateRaw),
+          // Eksplisit null: transaksi non-kartu tidak boleh menyimpan credit_card_id.
+          pocket_id: pocketId, to_pocket_id: null, credit_card_id: null, date: isoFromDate(dateRaw),
           note: (data.get('note') || '').trim(), ref_id: tx?.ref_id || null,
           created_at: tx?.created_at || nowISO(), updated_at: nowISO()
         };
@@ -209,7 +210,8 @@ export function openTransferForm(txId = null) {
         if (!dateRaw) throw new Error('Tanggal wajib diisi.');
         const candidate = {
           id: tx?.id || newId(), user_id: user().id, type: 'transfer', amount,
-          category_id: null, pocket_id: from, to_pocket_id: to, date: isoFromDate(dateRaw),
+          category_id: null, pocket_id: from, to_pocket_id: to, credit_card_id: null,
+          date: isoFromDate(dateRaw),
           note: (data.get('note') || '').trim(), ref_id: transfer?.id || null,
           created_at: tx?.created_at || nowISO(), updated_at: nowISO()
         };
@@ -273,8 +275,8 @@ export function openDebtForm(debtId = null) {
         };
         const tx = {
           id: linked?.id || newId(), user_id: user().id, type: 'debt_disburse', amount,
-          category_id: null, pocket_id: pocketId, to_pocket_id: null, date: row.date,
-          note: `Pinjaman dari ${lender}`, ref_id: row.id,
+          category_id: null, pocket_id: pocketId, to_pocket_id: null, credit_card_id: null,
+          date: row.date, note: `Pinjaman dari ${lender}`, ref_id: row.id,
           created_at: linked?.created_at || nowISO(), updated_at: nowISO()
         };
         projectedBalances(S().pockets, S().transactions, tx, {
@@ -326,8 +328,8 @@ export function openDebtPaymentForm(debtId, paymentId = null) {
         };
         const tx = {
           id: linked?.id || newId(), user_id: user().id, type: 'debt_payment', amount,
-          category_id: null, pocket_id: pocketId, to_pocket_id: null, date: row.date,
-          note: `Pembayaran utang ke ${debt.lender_name}`, ref_id: row.id,
+          category_id: null, pocket_id: pocketId, to_pocket_id: null, credit_card_id: null,
+          date: row.date, note: `Pembayaran utang ke ${debt.lender_name}`, ref_id: row.id,
           created_at: linked?.created_at || nowISO(), updated_at: nowISO()
         };
         projectedBalances(S().pockets, S().transactions, tx, {
@@ -382,8 +384,8 @@ export function openReceivableForm(receivableId = null) {
         };
         const tx = {
           id: linked?.id || newId(), user_id: user().id, type: 'receivable_disburse', amount,
-          category_id: null, pocket_id: pocketId, to_pocket_id: null, date: row.date,
-          note: `Piutang dari ${name}`, ref_id: row.id,
+          category_id: null, pocket_id: pocketId, to_pocket_id: null, credit_card_id: null,
+          date: row.date, note: `Piutang dari ${name}`, ref_id: row.id,
           created_at: linked?.created_at || nowISO(), updated_at: nowISO()
         };
         projectedBalances(S().pockets, S().transactions, tx, {
@@ -435,8 +437,8 @@ export function openReceivablePaymentForm(receivableId, paymentId = null) {
         };
         const tx = {
           id: linked?.id || newId(), user_id: user().id, type: 'receivable_payment', amount,
-          category_id: null, pocket_id: pocketId, to_pocket_id: null, date: row.date,
-          note: `Penerimaan piutang dari ${item.borrower_name}`, ref_id: row.id,
+          category_id: null, pocket_id: pocketId, to_pocket_id: null, credit_card_id: null,
+          date: row.date, note: `Penerimaan piutang dari ${item.borrower_name}`, ref_id: row.id,
           created_at: linked?.created_at || nowISO(), updated_at: nowISO()
         };
         projectedBalances(S().pockets, S().transactions, tx, {
@@ -666,7 +668,7 @@ export function openTransactionDetail(txId) {
   const canEdit = [
     'income', 'expense', 'transfer', 'debt_disburse', 'debt_payment',
     'receivable_disburse', 'receivable_payment', 'card_charge', 'card_refund', 'card_payment',
-    'card_installment_payment'
+    'card_installment_payment', 'adjustment_in', 'adjustment_out'
   ].includes(tx.type);
   const isInstallmentLedger = tx.type === 'card_installment_charge' || tx.type === 'card_installment_payment';
   const html = `
@@ -731,6 +733,9 @@ function editTransaction(tx) {
   if (tx.type === 'card_installment_payment') {
     return openInstallmentPaymentForm(tx.ref_id, tx.id);
   }
+  if (tx.type === 'adjustment_in' || tx.type === 'adjustment_out') {
+    return openWalletAdjustmentForm(tx.pocket_id, tx.id);
+  }
   return null;
 }
 
@@ -771,17 +776,19 @@ export function openPocketDetail(pocketId) {
       <div class="list-row"><div class="row-main"><div class="row-sub">Dana tersedia</div><div class="row-title tabular">${formatIDR(available)}</div></div></div>
       <div class="list-row"><div class="row-main"><div class="row-sub">Dialokasikan ke kantong</div><div class="row-title tabular">${formatIDR(allocated)}</div></div></div>
     </div>
-    <div class="form-actions" style="grid-template-columns:repeat(3,1fr)">
+    <div class="form-actions cols-3">
       <button class="btn btn-ghost" data-action="edit-pocket" data-id="${pocket.id}">${icon('pencil')} Ubah</button>
       <button class="btn btn-primary" data-action="transfer" data-id="${pocket.id}">${icon('arrow-left-right')} Transfer</button>
       <button class="btn btn-danger" data-action="delete-pocket" data-id="${pocket.id}">${icon('trash-2')} Hapus</button>
     </div>
+    <button class="btn btn-outline btn-block" style="margin-top:10px" data-action="adjust-pocket" data-id="${pocket.id}">${icon('scale')} Sesuaikan saldo</button>
     ${sectionTitleHtml('Transaksi terbaru')}
     <div class="card">${txs.length ? txs.map((t) => transactionRow(t)).join('') : '<div class="empty"><p>Belum ada transaksi pada wallet ini.</p></div>'}</div>`;
   openSheet(html, {
     onMount(content) {
       content.querySelectorAll('[data-action="edit-pocket"]').forEach((b) => b.onclick = () => openPocketForm(pocket.id));
       content.querySelectorAll('[data-action="transfer"]').forEach((b) => b.onclick = () => openTransferForm());
+      content.querySelector('[data-action="adjust-pocket"]')?.addEventListener('click', () => openWalletAdjustmentForm(pocket.id));
       content.querySelector('[data-action="delete-pocket"]').onclick = async () => {
         const used = S().transactions.some((t) => t.pocket_id === pocket.id || t.to_pocket_id === pocket.id);
         if (used) {
@@ -799,6 +806,104 @@ export function openPocketDetail(pocketId) {
         await done('Wallet dihapus.');
       };
       content.querySelectorAll('[data-tx-id]').forEach((row) => row.onclick = () => openTransactionDetail(row.dataset.txId));
+    }
+  });
+}
+
+// Penyesuaian saldo wallet: mengubah saldo kas tanpa menyentuh pemasukan/pengeluaran.
+// Tipe ledger `adjustment_in` / `adjustment_out` hanya dihitung di cashDelta.
+export function openWalletAdjustmentForm(pocketId, txId = null) {
+  const pocket = S().pockets.find((p) => p.id === pocketId);
+  if (!pocket) return;
+  const tx = txId ? S().transactions.find((t) => t.id === txId) : null;
+  // Saat mengubah, hitung saldo tanpa transaksi ini agar delta tidak dihitung dua kali.
+  const ledger = computePocketBalances(
+    S().pockets, S().transactions.filter((t) => t.id !== tx?.id)
+  );
+  const balance = ledger.get(pocket.id) || 0n;
+  const reserved = allocatedByWallet(S().goalAllocations).get(pocket.id) || 0n;
+  const initialMode = tx ? (tx.type === 'adjustment_out' ? 'out' : 'in') : 'set';
+  const html = `
+    ${sheetHead(tx ? 'Ubah penyesuaian saldo' : 'Sesuaikan saldo', `${pocket.name} · ${tx ? 'saldo sebelum penyesuaian' : 'saldo saat ini'} ${formatIDR(balance)}`)}
+    <form>
+      ${field('Mode', `<select class="select" name="mode" id="adjust-mode">
+        <option value="set" ${initialMode === 'set' ? 'selected' : ''}>Set saldo baru</option>
+        <option value="in" ${initialMode === 'in' ? 'selected' : ''}>Tambah saldo</option>
+        <option value="out" ${initialMode === 'out' ? 'selected' : ''}>Kurangi saldo</option>
+      </select>`)}
+      ${field('Nominal (Rp)', moneyInput(tx?.amount ?? ''), 'Mode "Set saldo baru": isi saldo akhir yang diinginkan.')}
+      <div class="card card-pad" style="margin-bottom:14px">
+        <div class="list-row" style="border:0;padding:0;min-height:0">
+          <div class="row-main"><div class="row-sub">Penyesuaian</div></div>
+          <div class="row-end"><div class="row-amount" id="adjust-delta">${formatIDR(0n)}</div></div>
+        </div>
+        <div class="list-row" style="border:0;padding:0;min-height:0;margin-top:8px">
+          <div class="row-main"><div class="row-sub">Saldo setelah</div></div>
+          <div class="row-end"><div class="row-amount" id="adjust-preview">${formatIDR(balance)}</div></div>
+        </div>
+        ${reserved > 0n ? `<div class="row-sub mt-8">Dana yang sudah dialokasikan ke kantong: ${formatIDR(reserved)}.</div>` : ''}
+      </div>
+      <div class="field-row">
+        ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue(tx?.date)}">`)}
+        ${field('Catatan', `<input class="input" name="note" maxlength="80" placeholder="Opsional" value="${escapeHtml(tx?.note || '')}">`)}
+      </div>
+      <div class="row-sub">Penyesuaian hanya mengubah saldo wallet. Nilai ini tidak dihitung sebagai pemasukan atau pengeluaran.</div>
+      <div class="form-error" data-error></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-ghost" data-action="close-sheet">Batal</button>
+        <button type="submit" class="btn btn-primary">Simpan</button>
+      </div>
+    </form>`;
+  openSheet(html, {
+    onMount(content) {
+      const form = content.querySelector('form');
+      const modeInput = form.querySelector('select[name="mode"]');
+      const amountInput = form.querySelector('input[name="amount"]');
+      const deltaEl = content.querySelector('#adjust-delta');
+      const previewEl = content.querySelector('#adjust-preview');
+      const calc = () => {
+        const amount = parseRupiah(amountInput.value);
+        const mode = modeInput.value;
+        const delta = mode === 'set' ? amount - balance : mode === 'out' ? -amount : amount;
+        return { delta, next: balance + delta };
+      };
+      const updatePreview = () => {
+        const { delta, next } = calc();
+        deltaEl.textContent = `${delta > 0n ? '+' : ''}${formatIDR(delta)}`;
+        deltaEl.classList.toggle('text-success', delta > 0n);
+        deltaEl.classList.toggle('text-danger', delta < 0n);
+        previewEl.textContent = formatIDR(next);
+        previewEl.classList.toggle('text-danger', next < 0n);
+      };
+      amountInput.addEventListener('input', updatePreview);
+      modeInput.addEventListener('change', updatePreview);
+      bindForm(content, async (data) => {
+        const amount = parseRupiah(data.get('amount'));
+        const mode = data.get('mode') || 'set';
+        if (mode !== 'set' && amount <= 0n) throw new Error('Nominal harus lebih dari 0.');
+        const dateRaw = data.get('date');
+        if (!dateRaw) throw new Error('Tanggal wajib diisi.');
+        const delta = mode === 'set' ? amount - balance : mode === 'out' ? -amount : amount;
+        if (delta === 0n) throw new Error('Saldo sudah sama, tidak ada yang perlu disesuaikan.');
+        const next = balance + delta;
+        if (next < reserved && !user().allow_negative) {
+          throw new Error(`Saldo tidak boleh di bawah dana kantong (${formatIDR(reserved)}).`);
+        }
+        const candidate = {
+          id: tx?.id || newId(), user_id: user().id,
+          type: delta > 0n ? 'adjustment_in' : 'adjustment_out',
+          amount: delta > 0n ? delta : -delta,
+          category_id: null, pocket_id: pocket.id, to_pocket_id: null, credit_card_id: null,
+          date: isoFromDate(dateRaw), note: (data.get('note') || '').trim(),
+          ref_id: null, created_at: tx?.created_at || nowISO(), updated_at: nowISO()
+        };
+        projectedBalances(S().pockets, S().transactions, candidate, {
+          allowNegative: !!user().allow_negative, replaceId: tx?.id || null,
+          allocations: S().goalAllocations
+        });
+        await db.commit({ puts: { transactions: [candidate] }, recalc: true });
+        await done(tx ? 'Penyesuaian saldo diperbarui.' : 'Saldo wallet disesuaikan.');
+      });
     }
   });
 }
@@ -909,7 +1014,7 @@ export function openDebtDetail(debtId) {
       <div class="progress"><span style="width:${pct}%"></span></div>
       <div class="progress-label"><span>${pct}% terbayar</span><span>${formatIDR(paid)} / ${formatIDR(debt.principal)}</span></div>
     </div>
-    <div class="form-actions" style="grid-template-columns:repeat(3,1fr)">
+    <div class="form-actions cols-3">
       <button class="btn btn-primary" data-action="pay-debt" data-id="${debt.id}">${icon('plus')} Bayar</button>
       <button class="btn btn-ghost" data-action="edit-debt" data-id="${debt.id}">${icon('pencil')} Ubah</button>
       <button class="btn btn-danger" data-action="delete-debt" data-id="${debt.id}">${icon('trash-2')} Hapus</button>
@@ -955,7 +1060,7 @@ export function openReceivableDetail(receivableId) {
       <div class="progress"><span style="width:${pct}%"></span></div>
       <div class="progress-label"><span>${pct}% diterima</span><span>${formatIDR(paid)} / ${formatIDR(item.principal)}</span></div>
     </div>
-    <div class="form-actions" style="grid-template-columns:repeat(3,1fr)">
+    <div class="form-actions cols-3">
       <button class="btn btn-primary" data-action="pay-receivable" data-id="${item.id}">${icon('plus')} Terima</button>
       <button class="btn btn-ghost" data-action="edit-receivable" data-id="${item.id}">${icon('pencil')} Ubah</button>
       <button class="btn btn-danger" data-action="delete-receivable" data-id="${item.id}">${icon('trash-2')} Hapus</button>

@@ -205,6 +205,15 @@ export function friendlySupabaseError(err) {
   if (/request rate limit reached|over_request_rate_limit/i.test(message)) {
     return new Error('Terlalu banyak percobaan dari IP ini. Tunggu beberapa menit sebelum mencoba lagi.');
   }
+  if (/duplicate key value|23505/i.test(message)) {
+    return new Error('Data dengan nama yang sama sudah ada. Gunakan nama lain lalu simpan lagi.');
+  }
+  if (/violates foreign key constraint|23503/i.test(message)) {
+    return new Error('Data terkait tidak ditemukan atau sudah dihapus. Muat ulang aplikasi lalu coba lagi.');
+  }
+  if (/violates check constraint|23514/i.test(message)) {
+    return new Error('Data ditolak oleh aturan database. Periksa jenis transaksi, wallet, dan nominalnya lalu coba lagi.');
+  }
   if (/failed to fetch|networkerror|load failed|timeout|connection|fetch failed/i.test(message)) {
     return new Error(
       'Tidak dapat menghubungi Supabase. Periksa koneksi internet, SUPABASE_URL/SUPABASE_ANON_KEY, dan daftar origin yang diizinkan di Supabase (sertakan http://localhost:4173, IP LAN, dan capacitor://localhost untuk iOS).'
@@ -267,7 +276,7 @@ export function createSupabaseDB() {
     async commit(changes = {}) {
       const sb = await ensure();
       const payload = {
-        puts: Object.fromEntries(Object.entries(changes.puts || {}).map(([table, rows]) => [table, rows.map((r) => serializeRow(r))])),
+        puts: Object.fromEntries(Object.entries(changes.puts || {}).map(([table, rows]) => [table, rows.map((r) => serializeRow(r, table))])),
         deletes: changes.deletes || {}
       };
       try {
@@ -281,10 +290,24 @@ export function createSupabaseDB() {
   };
 }
 
-function serializeRow(row) {
+const CARD_LEDGER_TYPES = new Set([
+  'card_charge', 'card_refund', 'card_payment', 'card_installment_charge', 'card_installment_payment'
+]);
+
+function serializeRow(row, table = '') {
   const out = {};
   for (const [key, value] of Object.entries(row)) {
     out[key] = typeof value === 'bigint' ? value.toString() : value;
+  }
+  // Jaga bentuk transaksi agar cocok dengan transactions_card_shape_check,
+  // termasuk saat mengubah baris lama yang masih menyimpan kolom tidak relevan.
+  if (table === 'transactions') {
+    if (!CARD_LEDGER_TYPES.has(out.type)) {
+      out.credit_card_id = null;
+      if (out.type !== 'transfer') out.to_pocket_id = null;
+    } else if (['card_charge', 'card_refund', 'card_installment_charge'].includes(out.type)) {
+      out.pocket_id = null;
+    }
   }
   return out;
 }

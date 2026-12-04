@@ -10,6 +10,7 @@ function cashDelta(tx) {
     case 'debt_disburse':
     case 'receivable_payment':
     case 'invest_sell':
+    case 'adjustment_in':
       return { [tx.pocket_id]: amount };
     case 'expense':
     case 'debt_payment':
@@ -17,6 +18,7 @@ function cashDelta(tx) {
     case 'invest_buy':
     case 'card_payment':
     case 'card_installment_payment':
+    case 'adjustment_out':
       return { [tx.pocket_id]: -amount };
     case 'transfer':
       return { [tx.pocket_id]: -amount, [tx.to_pocket_id]: amount };

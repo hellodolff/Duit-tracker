@@ -62,7 +62,10 @@ export const TX_TYPES = {
   card_refund: { label: 'Refund Kartu', icon: 'rotate-ccw', sign: 0, tone: 'success' },
   card_payment: { label: 'Bayar Kartu', icon: 'circle-check-big', sign: -1, tone: 'warning' },
   card_installment_charge: { label: 'Belanja Cicilan', icon: 'calendar-clock', sign: 0, tone: 'primary' },
-  card_installment_payment: { label: 'Bayar Cicilan', icon: 'calendar-check', sign: -1, tone: 'warning' }
+  card_installment_payment: { label: 'Bayar Cicilan', icon: 'calendar-check', sign: -1, tone: 'warning' },
+  // Penyesuaian saldo hanya mengubah saldo wallet; bukan pemasukan/pengeluaran.
+  adjustment_in: { label: 'Penyesuaian Saldo (+)', icon: 'scale', sign: 1, tone: 'success' },
+  adjustment_out: { label: 'Penyesuaian Saldo (−)', icon: 'scale', sign: -1, tone: 'warning' }
 };
 
 export const CASH_AFFECTING_TYPES = Object.keys(TX_TYPES);

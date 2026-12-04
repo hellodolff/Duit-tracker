@@ -282,7 +282,7 @@ export function mountHome() {
 export function openCustomRange() {
   const c = S().customRange || {};
   const html = `
-    <div class="sheet-head"><div><h2>Rentangustom</h2><p>Pilih tanggal mulai dan akhir.</p></div></div>
+    <div class="sheet-head"><div><h2>Rentang kustom</h2><p>Pilih tanggal mulai dan akhir.</p></div></div>
     <form>
       <div class="field-row">
         <div class="field"><label>Dari</label><input class="input" type="date" name="from" value="${c.from || ''}" required></div>

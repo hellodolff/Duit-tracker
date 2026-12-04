@@ -80,12 +80,12 @@ try {
   log('transfer keeps total cash', 'ok');
 
   await page.waitForSelector('[data-action="money-tab"]');
-  assert.equal(await page.locator('[data-action="money-tab"]').count(), 3);
+  assert.equal(await page.locator('.segmented [data-action="money-tab"]').count(), 3);
   assert.equal(await page.locator('#bottom-nav .nav-item').count(), 5);
   assert.equal((await page.locator('#bottom-nav .nav-item').nth(2).innerText()).trim(), 'Uang');
   log('uang page has wallet, kantong, and kartu tabs', 'ok');
 
-  await page.locator('[data-action="money-tab"][data-tab="goals"]').click();
+  await page.locator('.segmented [data-action="money-tab"][data-tab="goals"]').click();
   await page.locator('[data-action="add-goal"]').first().click();
   await page.locator('#sheet input[name="name"]').fill('Dana Darurat');
   await fillMoney('500000');
@@ -98,11 +98,11 @@ try {
   await fillMoney('200000');
   await submitSheet();
   assert.match(await page.locator('[data-goal-id]').first().innerText(), /Rp200\.000/);
-  await page.locator('[data-action="money-tab"][data-tab="wallet"]').click();
+  await page.locator('.segmented [data-action="money-tab"][data-tab="wallet"]').click();
   assert.equal((await page.locator('[data-testid="total-cash"]').innerText()).trim(), 'Rp750.000');
   log('isi kantong does not change total cash', 'ok');
 
-  await page.locator('[data-action="money-tab"][data-tab="goals"]').click();
+  await page.locator('.segmented [data-action="money-tab"][data-tab="goals"]').click();
   await page.locator('[data-goal-id]').first().click();
   await page.locator('#sheet [data-action="withdraw-goal"]').click();
   await fillMoney('50000');
@@ -111,7 +111,7 @@ try {
   log('tarik dari kantong', 'ok');
 
   // Kartu kredit: kewajiban, bukan kas.
-  await page.locator('[data-action="money-tab"][data-tab="cards"]').click();
+  await page.locator('.segmented [data-action="money-tab"][data-tab="cards"]').click();
   await page.locator('[data-action="add-card"]').first().click();
   await page.locator('#sheet input[name="name"]').fill('BCA Mastercard');
   await page.locator('#sheet input[name="last4"]').fill('4242');
@@ -168,7 +168,7 @@ try {
 
   // Cicilan: pembelian baru, jadwal, pembayaran, dan pengaruh kas.
   await page.locator('[data-nav="money"]').click();
-  await page.locator('[data-action="money-tab"][data-tab="cards"]').click();
+  await page.locator('.segmented [data-action="money-tab"][data-tab="cards"]').click();
   await page.waitForSelector('.credit-card');
   await page.locator('.credit-card').first().click();
   await page.locator('#sheet [data-action="card-installments"]').click();
@@ -183,7 +183,7 @@ try {
   await submitSheet();
 
   await page.locator('[data-nav="money"]').click();
-  await page.locator('[data-action="money-tab"][data-tab="cards"]').click();
+  await page.locator('.segmented [data-action="money-tab"][data-tab="cards"]').click();
   await page.waitForSelector('.credit-card');
   await page.locator('.credit-card').first().click();
   await page.locator('#sheet [data-action="card-installments"]').click();
@@ -202,6 +202,20 @@ try {
   await page.locator('[data-nav="home"]').click();
   assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp600.000');
   log('installment creates bill, payment reduces cash', 'ok');
+
+  // Penyesuaian saldo wallet: menambah kas tanpa mengubah pemasukan/pengeluaran.
+  await page.locator('[data-nav="money"]').click();
+  await page.locator('.segmented [data-action="money-tab"][data-tab="wallet"]').click();
+  await page.locator('[data-wallet-id]').first().click();
+  await page.locator('#sheet [data-action="adjust-pocket"]').click();
+  await page.locator('#sheet select[name="mode"]').selectOption('in');
+  await fillMoney('25000');
+  await submitSheet();
+  await page.locator('[data-nav="home"]').click();
+  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp625.000');
+  const incomeStat = page.locator('.stat-grid .stat-card').filter({ hasText: 'Pemasukan' }).first();
+  assert.match(await incomeStat.innerText(), /Rp1\.000\.000/);
+  log('wallet adjustment changes cash but not income', 'ok');
 
   await page.locator('[data-nav="profile"]').click();
   await page.locator('[data-action="logout"]').click();
