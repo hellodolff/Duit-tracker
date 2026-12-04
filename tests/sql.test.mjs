@@ -32,6 +32,22 @@ test('semua migrasi Supabase dapat di-parse Postgres', async () => {
   }
 });
 
+test('cabang non-kartu pada shape check hanya mengecualikan tipe kartu', () => {
+  const read = (file) => fs.readFileSync(new URL(file, dir), 'utf8');
+  for (const file of ['schema.sql', 'fix-transactions.sql']) {
+    const sql = read(file);
+    const shape = sql.match(/transactions_card_shape_check check \(([\s\S]*?)\) not valid;/)?.[1] || '';
+    const tail = shape.match(/type not in \(([\s\S]*?)\)\s*and credit_card_id is null/)?.[1] || '';
+    assert.ok(tail.includes("'card_charge'"), `${file}: cabang non-kartu tidak ditemukan`);
+    for (const type of ['income', 'expense', 'transfer', 'adjustment_in', 'adjustment_out']) {
+      assert.ok(
+        !tail.includes(`'${type}'`),
+        `${file}: '${type}' tidak boleh ada di daftar NOT IN cabang non-kartu`
+      );
+    }
+  }
+});
+
 test('migrasi Supabase menyertakan tabel, RLS, dan RPC kartu kredit', () => {
   const read = (file) => fs.readFileSync(new URL(file, dir), 'utf8');
   const schema = read('schema.sql');

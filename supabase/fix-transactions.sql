@@ -39,6 +39,9 @@ alter table public.transactions add constraint transactions_type_check check (ty
 )) not valid;
 
 -- 5) Pasang ulang constraint bentuk transaksi dengan definisi terbaru.
+--    Cabang terakhir HANYA mengecualikan tipe kartu. Tipe non-kartu seperti
+--    income/expense wajib punya credit_card_id null dan tidak boleh ikut
+--    dimasukkan ke daftar NOT IN (bug lama yang membuat pemasukan ditolak).
 alter table public.transactions drop constraint if exists transactions_card_shape_check;
 alter table public.transactions add constraint transactions_card_shape_check check (
   (type in ('card_charge','card_refund') and credit_card_id is not null and pocket_id is null)
@@ -46,10 +49,7 @@ alter table public.transactions add constraint transactions_card_shape_check che
   or (type = 'card_installment_charge' and credit_card_id is not null and pocket_id is null and ref_id is not null)
   or (type = 'card_installment_payment' and credit_card_id is not null and pocket_id is not null and ref_id is not null)
   or (type not in (
-    'income','expense','transfer','debt_disburse','debt_payment',
-    'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
-    'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment',
-    'adjustment_in','adjustment_out'
+    'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
   ) and credit_card_id is null)
 ) not valid;
 

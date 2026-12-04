@@ -141,11 +141,10 @@ alter table public.transactions add constraint transactions_card_shape_check che
   or (type in ('card_payment') and credit_card_id is not null and pocket_id is not null)
   or (type = 'card_installment_charge' and credit_card_id is not null and pocket_id is null and ref_id is not null)
   or (type = 'card_installment_payment' and credit_card_id is not null and pocket_id is not null and ref_id is not null)
+  -- Semua tipe non-kartu: credit_card_id wajib null. Jangan masukkan tipe
+  -- non-kartu ke daftar NOT IN, karena itu membuat transaksi biasa ditolak.
   or (type not in (
-    'income','expense','transfer','debt_disburse','debt_payment',
-    'receivable_disburse','receivable_payment','invest_buy','invest_sell','invest_price',
-    'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment',
-    'adjustment_in','adjustment_out'
+    'card_charge','card_refund','card_payment','card_installment_charge','card_installment_payment'
   ) and credit_card_id is null)
 ) not valid;
 
