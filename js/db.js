@@ -212,7 +212,25 @@ export function friendlySupabaseError(err) {
     return new Error('Data terkait tidak ditemukan atau sudah dihapus. Muat ulang aplikasi lalu coba lagi.');
   }
   if (/violates check constraint|23514/i.test(message)) {
-    return new Error('Data ditolak oleh aturan database. Periksa jenis transaksi, wallet, dan nominalnya lalu coba lagi.');
+    const relation = message.match(/relation "([^"]+)"/i)?.[1];
+    const constraint = message.match(/constraint "([^"]+)"/i)?.[1];
+    const where = [relation, constraint].filter(Boolean).join(' · ');
+    const migration = constraint === 'transactions_type_check' || constraint === 'transactions_card_shape_check'
+      ? ' Jalankan supabase/fix-transactions.sql di Supabase SQL Editor, lalu muat ulang aplikasi.'
+      : '';
+    return new Error(
+      `Data ditolak aturan database${where ? ` (${where})` : ''}. Periksa jenis transaksi, wallet, dan nominalnya.${migration}`
+    );
+  }
+  if (/null value in column|23502/i.test(message)) {
+    const column = message.match(/column "([^"]+)"/i)?.[1];
+    return new Error(`Kolom wajib masih kosong${column ? `: ${column}` : ''}. Lengkapi data lalu simpan lagi.`);
+  }
+  if (/invalid input syntax|22P02/i.test(message)) {
+    return new Error('Format data tidak valid. Periksa tanggal, nominal, dan pilihan yang diisi.');
+  }
+  if (/permission denied|42501/i.test(message)) {
+    return new Error('Akses tabel ditolak. Jalankan supabase/fix-permissions.sql lalu muat ulang aplikasi.');
   }
   if (/failed to fetch|networkerror|load failed|timeout|connection|fetch failed/i.test(message)) {
     return new Error(

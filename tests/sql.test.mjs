@@ -16,7 +16,12 @@ test('semua migrasi Supabase dapat di-parse Postgres', async () => {
 
     for (const stmt of ast.stmts) {
       const start = Number(stmt.stmt_location);
-      const text = sql.slice(start, start + Number(stmt.stmt_len)).trim();
+      let text = sql.slice(start, start + Number(stmt.stmt_len)).trim();
+      // Untuk DO, libpg-query kadang menunjuk tepat ke pembuka $$,
+      // bukan ke kata "do". Lengkapi agar blok bisa di-parse utuh.
+      if (/^\$[A-Za-z_]*\$/.test(text) && /\bdo\s*$/i.test(sql.slice(Math.max(0, start - 8), start))) {
+        text = `do ${text}`;
+      }
       if (text.includes('$$')) {
         assert.doesNotThrow(
           () => pgQuery.parsePlPgSQLSync(text),

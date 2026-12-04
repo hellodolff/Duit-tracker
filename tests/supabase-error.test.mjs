@@ -18,6 +18,35 @@ test('error network tetap diterjemahkan', () => {
   assert.match(msg, /Tidak dapat menghubungi Supabase/);
 });
 
+test('error check constraint menampilkan nama constraint dan petunjuk migrasi', () => {
+  const msg = friendlySupabaseError(new Error(
+    'new row for relation "transactions" violates check constraint "transactions_type_check"'
+  )).message;
+  assert.match(msg, /transactions_type_check/);
+  assert.match(msg, /fix-transactions\.sql/);
+});
+
+test('error check constraint lain tetap menyebut nama constraint', () => {
+  const msg = friendlySupabaseError(new Error(
+    'new row for relation "credit_cards" violates check constraint "credit_cards_statement_day_check"'
+  )).message;
+  assert.match(msg, /credit_cards_statement_day_check/);
+  assert.doesNotMatch(msg, /fix-transactions\.sql/);
+});
+
+test('error kolom wajib kosong diterjemahkan', () => {
+  const msg = friendlySupabaseError(new Error(
+    'null value in column "pocket_id" of relation "transactions" violates not-null constraint'
+  )).message;
+  assert.match(msg, /pocket_id/);
+  assert.match(msg, /Kolom wajib/);
+});
+
+test('error permission denied memberi petunjuk fix-permissions', () => {
+  const msg = friendlySupabaseError(new Error('permission denied for table profiles')).message;
+  assert.match(msg, /fix-permissions\.sql/);
+});
+
 test('error biasa tidak diubah', () => {
   const original = new Error('Email atau kata sandi salah.');
   assert.equal(friendlySupabaseError(original), original);

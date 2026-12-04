@@ -53,13 +53,39 @@ alter table public.transactions add constraint transactions_card_shape_check che
   ) and credit_card_id is null)
 ) not valid;
 
--- 6) Opsional: kunci penuh setelah data lama benar-benar bersih.
+-- 6) Hapus check constraint lama lain di transactions yang mungkin masih
+--    menolak baris baru (mis. sisa constraint bentuk transaksi dengan nama lain).
+do $$
+declare r record;
+begin
+  for r in
+    select conname
+      from pg_constraint c
+     where c.conrelid = 'public.transactions'::regclass
+       and c.contype = 'c'
+       and c.conname not in (
+         'transactions_amount_check','transactions_type_check','transactions_card_shape_check'
+       )
+       and (
+         pg_get_constraintdef(c.oid) ilike '%credit_card_id%'
+         or pg_get_constraintdef(c.oid) ilike '%pocket_id%'
+         or pg_get_constraintdef(c.oid) ilike '%ref_id%'
+         or pg_get_constraintdef(c.oid) ilike '%type%'
+       )
+  loop
+    execute format('alter table public.transactions drop constraint %I', r.conname);
+    raise notice 'Constraint lama dihapus: %', r.conname;
+  end loop;
+end $$;
+
+-- 7) Opsional: kunci penuh setelah data lama benar-benar bersih.
 --    Jalankan hanya jika kedua statement di bawah tidak menghasilkan error.
 -- alter table public.transactions validate constraint transactions_type_check;
 -- alter table public.transactions validate constraint transactions_card_shape_check;
 
--- Cek status: convalidated = false berarti NOT VALID (baru dicek untuk baris baru).
-select conname, convalidated
-  from pg_constraint
- where conrelid = 'public.transactions'::regclass
-   and conname in ('transactions_type_check', 'transactions_card_shape_check');
+-- 8) Cek status: convalidated = false berarti NOT VALID (baru dicek untuk baris baru).
+select conname, convalidated, pg_get_constraintdef(c.oid) as definisi
+  from pg_constraint c
+ where c.conrelid = 'public.transactions'::regclass
+   and c.contype = 'c'
+ order by conname;
