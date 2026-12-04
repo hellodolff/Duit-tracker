@@ -1,4 +1,4 @@
-const CACHE = 'ruang-uang-v12';
+const CACHE = 'ruang-uang-v13';
 const SHELL = [
   './', './index.html', './manifest.json',
   './assets/css/styles.css',
