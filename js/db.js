@@ -4,7 +4,7 @@ import { SUPABASE_URL, SUPABASE_ANON_KEY, MODE } from './config.js';
 import { uuid } from './utils.js';
 
 const DB_NAME = 'ruang-uang';
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 const request = (req) => new Promise((resolve, reject) => {
   req.onsuccess = () => resolve(req.result);
@@ -23,6 +23,7 @@ function normalizeRow(table, row) {
     'amount', 'principal', 'target_amount', 'balance', 'price', 'current_price', 'avg_cost',
     'realized_pl', 'limit_amount', 'principal_amount', 'monthly_amount', 'total_amount', 'fee_amount'
   ]);
+  const boolFields = new Set(['auto_price']);
   const result = { ...row };
   for (const key of Object.keys(result)) {
     if (moneyFields.has(key) && result[key] !== null && result[key] !== undefined && typeof result[key] !== 'bigint') {
@@ -31,6 +32,17 @@ function normalizeRow(table, row) {
     if (key === 'units_scaled' && result[key] !== null && result[key] !== undefined && typeof result[key] !== 'bigint') {
       result[key] = BigInt(Math.round(Number(result[key])));
     }
+    if (boolFields.has(key) && result[key] !== null && result[key] !== undefined) {
+      result[key] = result[key] === true || result[key] === 1 || result[key] === '1';
+    }
+  }
+  // Default market fields for legacy investment rows.
+  if (table === 'investments') {
+    result.symbol = (result.symbol || '').toString();
+    result.market = result.market || 'manual';
+    result.auto_price = !!result.auto_price;
+    result.price_source = result.price_source || 'manual';
+    result.last_price_at = result.last_price_at || null;
   }
   return result;
 }
@@ -130,6 +142,24 @@ export function createLocalDB() {
                 if (item.fee_rate_bps !== undefined) continue;
                 const rate = computeFeeRateBps(item.principal_amount || 0n, item.fee_amount || 0n);
                 store.put({ ...item, fee_rate_bps: Number(rate) });
+              }
+            };
+          }
+          if (event.oldVersion < 6 && db.objectStoreNames.contains('investments')) {
+            // v6: metadata harga otomatis (crypto / saham & ETF IDX).
+            const store = tx.objectStore('investments');
+            const backfill = store.getAll();
+            backfill.onsuccess = () => {
+              for (const item of backfill.result) {
+                if (item.market !== undefined) continue;
+                store.put({
+                  ...item,
+                  symbol: item.symbol || '',
+                  market: 'manual',
+                  auto_price: false,
+                  price_source: item.price_source || 'manual',
+                  last_price_at: item.last_price_at || null
+                });
               }
             };
           }

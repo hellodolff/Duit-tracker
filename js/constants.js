@@ -38,6 +38,7 @@ export const EXPENSE_CATEGORIES = [
 
 export const INVESTMENT_TYPES = [
   { id: 'stock', name: 'Saham', icon: 'chart-no-axes-combined' },
+  { id: 'etf', name: 'ETF', icon: 'candlestick-chart' },
   { id: 'mutual_fund', name: 'Reksa Dana', icon: 'layers-3' },
   { id: 'bond', name: 'Obligasi', icon: 'scroll-text' },
   { id: 'gold', name: 'Emas', icon: 'coins' },
@@ -46,6 +47,27 @@ export const INVESTMENT_TYPES = [
   { id: 'property', name: 'Properti', icon: 'building-2' },
   { id: 'other_investment', name: 'Lainnya', icon: 'circle-ellipsis' }
 ];
+
+// Aset yang bisa memakai harga otomatis (API). Tipe lain tetap manual.
+export const AUTO_PRICE_MARKETS = {
+  manual: { label: 'Manual', hint: 'Harga diisi sendiri.' },
+  crypto: { label: 'Crypto (CoinGecko, IDR)', hint: 'Contoh simbol: BTC, ETH, SOL. Harga otomatis dalam Rupiah.' },
+  idx: { label: 'Saham / ETF IDX', hint: 'Contoh simbol: BBCA, TLKM, RDNX. Harga lewat proxy server (butuh deploy function).' }
+};
+
+export const MARKET_BY_INVESTMENT_TYPE = {
+  crypto: 'crypto',
+  stock: 'idx',
+  etf: 'idx'
+};
+
+// Pemetaan simbol crypto umum -> CoinGecko ID (IDR). Bisa dioverride dengan ID di form.
+export const CRYPTO_SYMBOL_TO_ID = {
+  BTC: 'bitcoin', ETH: 'ethereum', USDT: 'tether', USDC: 'usd-coin', BNB: 'binancecoin',
+  SOL: 'solana', XRP: 'ripple', ADA: 'cardano', DOGE: 'dogecoin', DOT: 'polkadot',
+  LINK: 'chainlink', AVAX: 'avalanche-2', MATIC: 'matic-network', TRX: 'tron',
+  LTC: 'litecoin', BCH: 'bitcoin-cash', SHIB: 'shiba-inu', NEAR: 'near', UNI: 'uniswap'
+};
 
 // Tipe ledger. Satu aturan untuk semua perhitungan saldo.
 export const TX_TYPES = {

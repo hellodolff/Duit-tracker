@@ -6,7 +6,7 @@ import { escapeHtml, icon, refreshIcons, openSheet, closeSheet, toast } from './
 import { renderHome, mountHome, openCustomRange } from './pages/home.js';
 import { renderTransactions, mountTransactions } from './pages/transactions.js';
 import { renderMoney, mountMoney } from './pages/money.js';
-import { renderInvestments, mountInvestments, openAllPrices } from './pages/investments.js';
+import { renderInvestments, mountInvestments, openAllPrices, unmountInvestments } from './pages/investments.js';
 import { renderProfile, mountProfile, applyTheme } from './pages/profile.js';
 import {
   openSimpleTransaction, openTransferForm, openDebtForm, openReceivableForm, openPocketForm,
@@ -23,7 +23,8 @@ const state = {
   homeTab: 'summary',
   range: 'month',
   customRange: { from: '', to: '' },
-  txFilters: { search: '', type: 'all', category: '', pocket: '', date_from: '', date_to: '', sort: 'newest' }
+  txFilters: { search: '', type: 'all', category: '', pocket: '', date_from: '', date_to: '', sort: 'newest' },
+  txPage: 1
 };
 appCtx.state = state;
 
@@ -86,6 +87,7 @@ function currentPage() {
 
 function render() {
   if (!state.user) return renderAuth();
+  if (currentPage() !== 'investments') unmountInvestments?.();
   destroyCharts();
   const page = currentPage();
   const pages = {

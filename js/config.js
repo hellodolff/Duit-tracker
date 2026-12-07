@@ -23,7 +23,16 @@ const forceLocal = search.get('local') === '1' || stored('ruang-uang-force-local
 export const MODE = !forceLocal && AUTH_ENABLED && SUPABASE_URL && SUPABASE_ANON_KEY ? 'supabase' : 'local';
 
 export const APP_NAME = 'Duit Tracker';
-export const APP_VERSION = '1.4.1';
+export const APP_VERSION = '1.5.0';
 export const CURRENCY = 'IDR';
 export const UNITS_SCALE = 1000000n; // 6 desimal untuk unit investasi
 export const PBKDF2_ITERATIONS = 120000;
+
+// Harga pasar opsional untuk investasi (crypto + saham/ETF IDX).
+// Dipakai saat refresh manual dan auto-refresh (hanya ketika halaman Investasi terbuka).
+export const PRICE_REFRESH_MS = 60000;
+export const COINGECKO_SIMPLE_PRICE_URL = 'https://api.coingecko.com/api/v3/simple/price';
+// Endpoint proxy saham/ETF (Supabase Edge Function). Kosongkan jika belum di-deploy.
+export const STOCK_PRICE_PROXY_URL = SUPABASE_URL
+  ? `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/price-quote`
+  : '';

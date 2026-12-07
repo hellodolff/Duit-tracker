@@ -460,3 +460,13 @@ textarea.input { min-height: 80px; resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+.pagination { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:12px; flex-wrap:wrap; }
+.pagination .btn { min-width: 120px; }
+.pagination-info { font-size:12px; color:var(--muted); text-align:center; flex:1; }
+.pagination-info-alone { margin-top:10px; text-align:right; }
+@media (max-width: 480px) {
+  .pagination { gap:8px; }
+  .pagination .btn { min-width: 0; flex:1; padding:0 10px; }
+  .pagination-info { order: -1; width:100%; flex-basis:100%; }
+}

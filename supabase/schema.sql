@@ -245,11 +245,27 @@ create table if not exists public.investments (
   user_id uuid not null references auth.users(id) on delete cascade,
   name text not null,
   type text not null,
+  -- Simbol pasar (mis. BTC, BBCA). Kosong untuk aset manual.
+  symbol text not null default '',
+  -- Sumber harga: manual, crypto (CoinGecko), atau idx (saham/ETF lewat proxy).
+  market text not null default 'manual' check (market in ('manual','crypto','idx')),
+  auto_price boolean not null default false,
   current_price bigint not null check (current_price > 0),
+  price_source text not null default 'manual',
+  last_price_at timestamptz,
   note text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Migrasi aman untuk database yang sudah ada.
+alter table public.investments add column if not exists symbol text not null default '';
+alter table public.investments add column if not exists market text not null default 'manual';
+alter table public.investments add column if not exists auto_price boolean not null default false;
+alter table public.investments add column if not exists price_source text not null default 'manual';
+alter table public.investments add column if not exists last_price_at timestamptz;
+alter table public.investments drop constraint if exists investments_market_check;
+alter table public.investments add constraint investments_market_check check (market in ('manual','crypto','idx'));
 
 create table if not exists public.investment_transactions (
   id uuid primary key default gen_random_uuid(),

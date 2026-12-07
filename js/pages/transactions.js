@@ -21,6 +21,8 @@ const TYPE_FILTERS = [
   { id: 'adjustment', label: 'Penyesuaian' }
 ];
 
+const PAGE_SIZE = 10;
+
 function matchesType(tx, filter) {
   if (filter === 'all') return true;
   if (filter === 'debt') return tx.type.startsWith('debt_');
@@ -60,19 +62,39 @@ function filtered() {
 }
 
 function listHtml() {
-  const rows = filtered();
-  if (!rows.length) {
+  const all = filtered();
+  const total = all.length;
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(S().txPage) || 1), totalPages);
+  S().txPage = page;
+
+  if (!total) {
     return emptyState('search-x', 'Tidak ada transaksi', 'Ubah pencarian atau filter untuk melihat transaksi lain.', `<button class="btn btn-primary" data-action="reset-filters">${icon('rotate-ccw')} Reset filter</button>`);
   }
+
+  const start = (page - 1) * PAGE_SIZE;
+  const rows = all.slice(start, start + PAGE_SIZE);
   const groups = new Map();
   for (const tx of rows) {
     const key = dateKey(tx.date);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(tx);
   }
-  return [...groups.entries()].map(([key, items]) => `
+
+  const list = [...groups.entries()].map(([key, items]) => `
     <div class="date-group">${dayLabel(items[0].date)}</div>
     <div class="card">${items.map((t) => transactionRow(t)).join('')}</div>`).join('');
+
+  const from = start + 1;
+  const to = start + rows.length;
+  const pager = totalPages > 1 ? `
+    <div class="pagination">
+      <button class="btn btn-outline btn-sm" data-action="tx-page" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>${icon('chevron-left')} Sebelumnya</button>
+      <div class="pagination-info"><b>${from}-${to}</b> dari ${total} transaksi</div>
+      <button class="btn btn-outline btn-sm" data-action="tx-page" data-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>Berikutnya ${icon('chevron-right')}</button>
+    </div>` : `<div class="pagination-info pagination-info-alone">Menampilkan ${total} transaksi</div>`;
+
+  return list + pager;
 }
 
 function categoryOptionsHtml() {
@@ -140,6 +162,15 @@ export function mountTransactions() {
       el.onclick = () => openTransactionDetail(el.dataset.txId);
     });
     list.querySelectorAll('[data-action="reset-filters"]').forEach((b) => b.onclick = resetFilters);
+    list.querySelectorAll('[data-action="tx-page"]').forEach((btn) => {
+      btn.onclick = () => {
+        const next = Number(btn.dataset.page);
+        if (!Number.isFinite(next) || next < 1) return;
+        S().txPage = next;
+        updateList();
+        root.querySelector('#tx-list')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      };
+    });
   };
   const updateList = () => {
     list.innerHTML = listHtml();
@@ -150,12 +181,14 @@ export function mountTransactions() {
 
   root.querySelector('#tx-search').addEventListener('input', debounce((e) => {
     S().txFilters.search = e.target.value;
+    S().txPage = 1;
     updateList();
   }, 180));
 
   root.querySelectorAll('[data-filter]').forEach((select) => {
     select.addEventListener('change', (e) => {
       S().txFilters[e.target.dataset.filter] = e.target.value;
+      S().txPage = 1;
       updateList();
     });
   });
@@ -163,16 +196,19 @@ export function mountTransactions() {
   root.querySelectorAll('[data-action="tx-type"]').forEach((btn) => {
     btn.onclick = () => {
       S().txFilters.type = btn.dataset.type;
+      S().txPage = 1;
       appCtx.refresh();
     };
   });
 
+  root.querySelectorAll('[data-action="reset-filters"]').forEach((b) => b.onclick = resetFilters);
   root.querySelector('[data-action="open-debts"]')?.addEventListener('click', () => openDebtList());
   root.querySelector('[data-action="open-receivables"]')?.addEventListener('click', () => openReceivableList());
 }
 
 function resetFilters() {
   S().txFilters = { search: '', type: 'all', category: '', pocket: '', date_from: '', date_to: '', sort: 'newest' };
+  S().txPage = 1;
   appCtx.refresh();
 }
 
