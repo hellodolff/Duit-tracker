@@ -1,6 +1,6 @@
 ﻿import { appCtx, header, sectionHead, emptyState, iconBox, drawChart } from '../ui.js';
 import { INVESTMENT_TYPES, AUTO_PRICE_MARKETS } from '../constants.js';
-import { formatIDR, formatUnits, escapeHtml, icon, openSheet, rangeBounds, toast, formatDateTime } from '../utils.js';
+import { formatIDR, formatUnits, escapeHtml, icon, openSheet, closeSheet, rangeBounds, toast, formatDateTime } from '../utils.js';
 import { replayInvestments, investmentMetrics, investmentValueSeries } from '../finance.js';
 import { openInvestmentDetail, openInvestmentTxForm } from '../investment-forms.js';
 import { refreshInvestmentPrices, startAutoPriceRefresh, normalizeSymbol } from '../prices.js';
