@@ -157,15 +157,22 @@ export function openInvestmentTxForm(kind, investmentId) {
       ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue()}">`)}
       ${field('Catatan', `<input class="input" name="note" maxlength="80" placeholder="Opsional">`)}`;
   } else {
+    const isIdx = inv.market === 'idx';
+    const unitLabel = isIdx ? 'Jumlah lot (1 lot = 100 lembar)' : 'Jumlah unit';
+    const unitHint = isIdx ? 'Input lot. Sistem otomatis x100 lembar.' : 'Maksimal 6 desimal.';
+    const available = isIdx ? `${formatUnits(position.unitsScaled / 100n)} lot (${formatUnits(position.unitsScaled)} lembar)` : `${formatUnits(position.unitsScaled)} unit`;
+    const placeholder = kind === 'sell'
+      ? (isIdx ? formatUnits(position.unitsScaled / 100n) : formatUnits(position.unitsScaled))
+      : '0';
     body = `
-      ${field('Jumlah unit', `<input class="input" name="units" inputmode="decimal" placeholder="${kind === 'sell' ? formatUnits(position.unitsScaled) : '0'}" autocomplete="off">`)}
-      ${field('Harga per unit (Rp)', moneyInput(inv.current_price))}
+      ${field(unitLabel, `<input class="input" name="units" inputmode="decimal" placeholder="${placeholder}" autocomplete="off">`, unitHint)}
+      ${field(isIdx ? 'Harga per lembar (Rp)' : 'Harga per unit (Rp)', moneyInput(inv.current_price))}
       ${field(kind === 'buy' ? 'Wallet sumber' : 'Wallet penerima', pocketOptions(S().pockets[0]?.id))}
       <div class="field-row">
         ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue()}">`)}
         ${field('Catatan', `<input class="input" name="note" maxlength="80" placeholder="Opsional">`)}
       </div>
-      <div class="row-sub">${kind === 'sell' ? `Unit tersedia: ${formatUnits(position.unitsScaled)} · Modal/unit: ${formatIDR(position.avgCost || 0n)}` : `Total akan dihitung otomatis dari unit × harga.`}</div>`;
+      <div class="row-sub">${kind === 'sell' ? `Tersedia: ${available} ? Modal/unit: ${formatIDR(position.avgCost || 0n)}` : (isIdx ? 'Total = lot x 100 x harga per lembar.' : 'Total akan dihitung otomatis dari unit x harga.')}</div>`;
   }
   const html = `
     <div class="sheet-head"><div><h2>${labels[kind]}</h2><p>${escapeHtml(inv.name)}</p></div></div>
@@ -193,9 +200,12 @@ export function openInvestmentTxForm(kind, investmentId) {
         if (kind === 'price') {
           puts.investments.push({ ...inv, current_price: price, price_source: 'manual', last_price_at: nowISO(), note: note || inv.note, updated_at: nowISO() });
         } else {
-          const units = parseUnits(data.get('units'));
-          if (!units || units <= 0n) throw new Error('Jumlah unit harus lebih dari 0 (maksimal 6 desimal).');
-          if (kind === 'sell' && units > position.unitsScaled) throw new Error(`Unit tersedia hanya ${formatUnits(position.unitsScaled)}.`);
+          let units = parseUnits(data.get('units'));
+          if (!units || units <= 0n) throw new Error(inv.market === 'idx' ? 'Jumlah lot harus lebih dari 0.' : 'Jumlah unit harus lebih dari 0 (maksimal 6 desimal).');
+          if (inv.market === 'idx') units = units * 100n;
+          if (kind === 'sell' && units > position.unitsScaled) throw new Error(inv.market === 'idx'
+            ? `Lot tersedia hanya ${formatUnits(position.unitsScaled / 100n)} lot.`
+            : `Unit tersedia hanya ${formatUnits(position.unitsScaled)}.`);
           const amount = roundDiv(units * price, UNITS_SCALE);
           if (amount <= 0n) throw new Error('Nominal transaksi terlalu kecil.');
           const pocketId = data.get('pocket_id');

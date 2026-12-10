@@ -23,6 +23,94 @@ const TYPE_FILTERS = [
 
 const PAGE_SIZE = 10;
 
+function monthKey(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function shiftMonth(key, delta) {
+  const [y, m] = key.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return monthKey(d);
+}
+
+function monthLabelId(key) {
+  const [y, m] = key.split('-').map(Number);
+  return new Date(y, m - 1, 1).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+}
+
+function fmtShort(n) {
+  const v = BigInt(n || 0);
+  const abs = v < 0n ? -v : v;
+  const sign = v < 0n ? '-' : '';
+  const num = Number(abs);
+  if (num >= 1000000000) return sign + (num / 1000000000).toFixed(num % 1000000000 === 0 ? 0 : 1).replace('.', ',') + 'M';
+  if (num >= 1000000) return sign + (num / 1000000).toFixed(num % 1000000 === 0 ? 0 : 1).replace('.', ',') + 'jt';
+  if (num >= 1000) return sign + (num / 1000).toFixed(num % 1000 === 0 ? 0 : 1).replace('.', ',') + 'rb';
+  return sign + num.toString();
+}
+
+function calendarHtml() {
+  const now = new Date();
+  const key = S().txCalMonth || monthKey(now);
+  S().txCalMonth = key;
+  const [y, m] = key.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const lastDay = new Date(y, m, 0).getDate();
+  const startPad = (first.getDay() + 6) % 7;
+
+  const byDay = new Map();
+  let monthIncome = 0n;
+  let monthExpense = 0n;
+  for (const tx of S().transactions) {
+    const k = dateKey(tx.date);
+    if (!k || !k.startsWith(key)) continue;
+    if (tx.type !== 'income' && tx.type !== 'expense') continue;
+    const cur = byDay.get(k) || { income: 0n, expense: 0n };
+    if (tx.type === 'income') { cur.income += BigInt(tx.amount); monthIncome += BigInt(tx.amount); }
+    else { cur.expense += BigInt(tx.amount); monthExpense += BigInt(tx.amount); }
+    byDay.set(k, cur);
+  }
+  const monthNet = monthIncome - monthExpense;
+  const netCls = monthNet > 0n ? 'text-success' : monthNet < 0n ? 'text-danger' : '';
+
+  const cells = [];
+  for (let i = 0; i < startPad; i++) cells.push('<div class="cal-cell is-empty"></div>');
+  const selectedDay = (S().txFilters.date_from && S().txFilters.date_from === S().txFilters.date_to && S().txFilters.date_from.startsWith(key))
+    ? S().txFilters.date_from : '';
+  for (let d = 1; d <= lastDay; d++) {
+    const k = `${key}-${String(d).padStart(2, '0')}`;
+    const v = byDay.get(k) || { income: 0n, expense: 0n };
+    const net = v.income - v.expense;
+    const has = v.income > 0n || v.expense > 0n;
+    const netClass = net > 0n ? 'pos' : net < 0n ? 'neg' : 'zero';
+    cells.push(`
+      <button type="button" class="cal-cell ${has ? 'has' : ''} ${selectedDay === k ? 'is-selected' : ''}" data-action="tx-cal-day" data-day="${k}">
+        <span class="cal-day">${d}</span>
+        ${v.income > 0n ? `<span class="cal-in">+${escapeHtml(fmtShort(v.income))}</span>` : '<span class="cal-in cal-empty">&nbsp;</span>'}
+        ${v.expense > 0n ? `<span class="cal-out">-${escapeHtml(fmtShort(v.expense))}</span>` : '<span class="cal-out cal-empty">&nbsp;</span>'}
+        <span class="cal-net ${netClass}">${has ? (net > 0n ? '+' : '') + escapeHtml(fmtShort(net)) : '&nbsp;'}</span>
+      </button>`);
+  }
+  while (cells.length % 7 !== 0) cells.push('<div class="cal-cell is-empty"></div>');
+
+  return `
+    <div class="card cal-card">
+      <div class="cal-head">
+        <button class="icon-btn plain" data-action="tx-cal-nav" data-dir="-1" aria-label="Bulan sebelumnya">${icon('chevron-left')}</button>
+        <div class="cal-month">${escapeHtml(monthLabelId(key))}</div>
+        <button class="icon-btn plain" data-action="tx-cal-nav" data-dir="1" aria-label="Bulan berikutnya">${icon('chevron-right')}</button>
+      </div>
+      <div class="cal-totals">
+        <span class="cal-in">Masuk ${formatIDR(monthIncome)}</span>
+        <span class="cal-out">Keluar ${formatIDR(monthExpense)}</span>
+        <span class="${netCls}">Net ${monthNet > 0n ? '+' : ''}${formatIDR(monthNet)}</span>
+      </div>
+      <div class="cal-weekdays">${['Sen','Sel','Rab','Kam','Jum','Sab','Min'].map((d) => `<div>${d}</div>`).join('')}</div>
+      <div class="cal-grid">${cells.join('')}</div>
+      ${selectedDay ? `<div class="cal-selected"><span>Filter: ${escapeHtml(formatDate(selectedDay, S().user?.date_format))}</span><button class="btn btn-ghost btn-sm" data-action="tx-cal-clear">Tampilkan semua</button></div>` : `<div class="cal-hint">Tap tanggal untuk filter transaksi hari itu.</div>`}
+    </div>`;
+}
+
 function matchesType(tx, filter) {
   if (filter === 'all') return true;
   if (filter === 'debt') return tx.type.startsWith('debt_');
@@ -150,6 +238,8 @@ export function renderTransactions() {
         <button class="stat-card" style="text-align:left" data-action="open-debts">${iconBox('hand-coins', 'warning')}<div class="row-sub mt-8">Total utang</div><div class="stat-value">${formatIDR(debtTotal)}</div><div class="row-sub">${debts.length} pinjaman</div></button>
         <button class="stat-card" style="text-align:left" data-action="open-receivables">${iconBox('handshake', 'violet')}<div class="row-sub mt-8">Total piutang</div><div class="stat-value">${formatIDR(recvTotal)}</div><div class="row-sub">${receivables.length} piutang</div></button>
       </div>` : ''}
+    ${sectionHead('Kalender')}
+    <div id="tx-calendar">${calendarHtml()}</div>
     ${sectionHead('Daftar transaksi')}
     <div id="tx-list">${listHtml()}</div>`;
 }
@@ -157,6 +247,7 @@ export function renderTransactions() {
 export function mountTransactions() {
   const root = document.getElementById('root');
   const list = root.querySelector('#tx-list');
+  const cal = root.querySelector('#tx-calendar');
   const bindRows = () => {
     list.querySelectorAll('[data-tx-id]').forEach((el) => {
       el.onclick = () => openTransactionDetail(el.dataset.txId);
@@ -172,12 +263,49 @@ export function mountTransactions() {
       };
     });
   };
+  const updateCal = () => {
+    if (!cal) return;
+    cal.innerHTML = calendarHtml();
+    bindCal();
+    refreshIcons(cal);
+  };
+  const bindCal = () => {
+    if (!cal) return;
+    cal.querySelectorAll('[data-action="tx-cal-nav"]').forEach((btn) => {
+      btn.onclick = () => { S().txCalMonth = shiftMonth(S().txCalMonth || monthKey(), Number(btn.dataset.dir)); updateCal(); };
+    });
+    cal.querySelectorAll('[data-action="tx-cal-day"]').forEach((btn) => {
+      btn.onclick = () => {
+        const day = btn.dataset.day;
+        if (S().txFilters.date_from === day && S().txFilters.date_to === day) {
+          S().txFilters.date_from = ''; S().txFilters.date_to = '';
+        } else {
+          S().txFilters.date_from = day; S().txFilters.date_to = day;
+        }
+        S().txPage = 1;
+        updateCal();
+        updateList();
+        syncFilterInputs();
+      };
+    });
+    cal.querySelector('[data-action="tx-cal-clear"]')?.addEventListener('click', () => {
+      S().txFilters.date_from = ''; S().txFilters.date_to = ''; S().txPage = 1;
+      updateCal(); updateList(); syncFilterInputs();
+    });
+  };
+  const syncFilterInputs = () => {
+    const from = root.querySelector('[data-filter="date_from"]');
+    const to = root.querySelector('[data-filter="date_to"]');
+    if (from) from.value = S().txFilters.date_from || '';
+    if (to) to.value = S().txFilters.date_to || '';
+  };
   const updateList = () => {
     list.innerHTML = listHtml();
     bindRows();
     refreshIcons(list);
   };
   bindRows();
+  bindCal();
 
   root.querySelector('#tx-search').addEventListener('input', debounce((e) => {
     S().txFilters.search = e.target.value;

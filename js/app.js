@@ -24,7 +24,8 @@ const state = {
   range: 'month',
   customRange: { from: '', to: '' },
   txFilters: { search: '', type: 'all', category: '', pocket: '', date_from: '', date_to: '', sort: 'newest' },
-  txPage: 1
+  txPage: 1,
+  txCalMonth: ''
 };
 appCtx.state = state;
 
