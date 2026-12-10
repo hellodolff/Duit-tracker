@@ -227,7 +227,7 @@ svg { display: block; }
 .empty p { font-size: 13px; max-width: 260px; margin: 0 auto 14px; }
 
 .btn {
-  min-height: 46px; border-radius: 12px; border: 1px solid transparent; padding: 0 18px;
+  min-height: 46px; min-width: 0; max-width: 100%; border-radius: 12px; border: 1px solid transparent; padding: 0 18px;
   font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
 }
 .btn svg { width: 17px; height: 17px; }
@@ -279,7 +279,7 @@ svg { display: block; }
 .sheet.is-open .sheet-backdrop { opacity: 1; }
 .sheet-panel {
   position: absolute; left: 50%; bottom: 0; transform: translate(-50%, 100%);
-  width: 100%; max-width: 520px; max-height: 92dvh; overflow-y: auto;
+  width: 100%; max-width: 520px; max-height: 92dvh; overflow-y: auto; overflow-x: hidden;
   background: var(--surface); border-radius: 24px 24px 0 0;
   padding: 10px 18px calc(24px + env(safe-area-inset-bottom));
   transition: transform .24s cubic-bezier(.2,.8,.2,1);
@@ -299,17 +299,17 @@ svg { display: block; }
 /* Pesan/hint di bawah kolom, responsif mengecil ikut lebar. */
 .field .row-sub { display: block; font-size: 11px; line-height: 1.45; color: var(--muted); margin-top: 5px; overflow-wrap: anywhere; }
 .input, .select, textarea.input {
-  width: 100%; min-height: 46px; border: 1px solid var(--border); border-radius: 12px;
+  width: 100%; max-width: 100%; min-width: 0; min-height: 46px; border: 1px solid var(--border); border-radius: 12px;
   background: var(--surface); padding: 10px 12px; outline: none; font-size: 15px;
 }
 .input:focus, .select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
 textarea.input { min-height: 80px; resize: vertical; }
 .input-money { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
 /* Baris dua kolom responsif: mengecil menjadi satu kolom di layar sempit. */
-.field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 12px; }
+.field-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px 12px; }
 .field-row > .field { margin-bottom: 14px; }
 /* Tombol aksi otomatis satu baris bila cukup, turun baris di layar sempit. */
-.form-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 20px; }
+.form-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 10px; margin-top: 20px; }
 .form-actions.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .form-error { color: var(--danger); font-size: 12px; margin-top: 6px; min-height: 16px; }
 
@@ -432,7 +432,7 @@ textarea.input { min-height: 80px; resize: vertical; }
   .sheet-panel {
     top: 50%; bottom: auto; left: 50%;
     transform: translate(-50%, -46%) scale(.98);
-    width: min(560px, calc(100vw - 48px)); max-width: 560px; max-height: 86dvh;
+    width: min(560px, calc(100vw - 48px)); max-width: 560px; max-height: 86dvh; overflow-x: hidden;
     border-radius: 24px; padding: 18px 22px 24px;
     box-shadow: 0 24px 64px rgba(0, 0, 0, .35);
     opacity: 0; transition: transform .2s ease, opacity .2s ease;
@@ -445,7 +445,7 @@ textarea.input { min-height: 80px; resize: vertical; }
 
 /* Layar sangat sempit: tombol tiga kolom boleh mengecil tanpa overflow. */
 @media (max-width: 480px) {
-  .form-actions.cols-3 { grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); }
+  .form-actions.cols-3 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr)); }
   .form-actions.cols-3 .btn { padding: 0 10px; font-size: 13px; gap: 6px; }
   .hero { padding: 18px 16px; }
   .page { padding-left: 12px; padding-right: 12px; }
@@ -500,4 +500,45 @@ textarea.input { min-height: 80px; resize: vertical; }
   .cal-cell { min-height:56px; padding:3px 2px; }
   .cal-in, .cal-out, .cal-net { font-size:8px; }
   .cal-day { font-size:10px; }
+}
+
+
+/* Transaksi: layout stabil + form responsif */
+.tx-page { width: 100%; min-width: 0; }
+.tx-page .field-row { margin-bottom: 10px; }
+.tx-page .field-row > *, .tx-page .field-row .field { min-width: 0; }
+.tx-page .field-row .select, .tx-page .field-row .input { width: 100%; }
+.tx-page #tx-list { width: 100%; min-width: 0; }
+.tx-page #tx-list .card { width: 100%; }
+.tx-page #tx-list .list-row { min-width: 0; }
+.tx-page #tx-list .row-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-page #tx-list .row-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-page #tx-list .row-end { max-width: 48%; overflow: hidden; }
+.tx-page #tx-list .row-amount { max-width: 100%; }
+.tx-page #tx-list .pagination { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; flex-wrap: wrap; }
+.tx-page #tx-list .pagination .btn { flex: 0 1 auto; }
+.tx-page #tx-list .pagination-info { flex: 1; min-width: 120px; text-align: center; font-size: 12px; color: var(--muted); }
+
+.sheet-panel form { width: 100%; min-width: 0; }
+.sheet-panel .field, .sheet-panel .field-row, .sheet-panel .form-actions { min-width: 0; max-width: 100%; }
+.sheet-panel .field-row > *, .sheet-panel .form-actions > * { min-width: 0; max-width: 100%; }
+.sheet-panel .form-actions > .btn { white-space: normal; overflow-wrap: anywhere; }
+
+
+/* Filter tanggal transaksi: stabil + compact di mobile */
+.tx-page .tx-date-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 10px; }
+.tx-page .tx-date-filters > .field { min-width: 0; margin-bottom: 8px; }
+.tx-page .tx-date-filters label { margin-bottom: 4px; }
+.tx-page .tx-date-filters .input { width: 100%; max-width: 100%; min-width: 0; }
+.tx-page { overflow-x: hidden; }
+.tx-page #tx-list .list-row { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+@media (max-width: 480px) {
+  .tx-page .tx-date-filters { width: 100%; max-width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
+  .tx-page .tx-date-filters > .field { margin-bottom: 6px; }
+  .tx-page .tx-date-filters label { font-size: 10px; }
+  .tx-page .tx-date-filters .input {
+    min-height: 40px; padding: 5px 4px; border-radius: 9px;
+    font-size: 16px; line-height: 1.2; /* jangan trigger auto-zoom iOS */
+    -webkit-appearance: none; appearance: none;
+  }
 }

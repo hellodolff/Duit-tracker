@@ -1,7 +1,7 @@
 import { appCtx, header, sectionHead, emptyState, iconBox } from '../ui.js';
 import { TX_TYPES } from '../constants.js';
 import {
-  formatIDR, formatDate, dateKey, dayLabel, escapeHtml, icon, debounce, refreshIcons, openSheet
+  formatIDR, formatDate, dateKey, dayLabel, escapeHtml, icon, debounce, refreshIcons, openSheet, pageSlice, pagerHtml
 } from '../utils.js';
 import { debtRemaining, receivableRemaining } from '../finance.js';
 import { transactionRow, openTransactionDetail, openDebtDetail, openReceivableDetail } from '../forms.js';
@@ -207,6 +207,7 @@ export function renderTransactions() {
   const recvTotal = receivables.reduce((s, r) => s + receivableRemaining(r, S().receivablePayments.filter((p) => p.receivable_id === r.id)), 0n);
 
   return `
+  <div class="tx-page">
     ${header('Transaksi', `${S().transactions.length} catatan tersimpan`)}
     <div class="search-box">${icon('search')}<input id="tx-search" type="search" placeholder="Cari catatan, kategori, nominal…" value="${escapeHtml(S().txFilters.search)}" aria-label="Cari transaksi"></div>
     <div class="filter-scroll">
@@ -219,7 +220,7 @@ export function renderTransactions() {
         ${S().pockets.map((p) => `<option value="${p.id}" ${S().txFilters.pocket === p.id ? 'selected' : ''}>${escapeHtml(p.name)}</option>`).join('')}
       </select>
     </div>
-    <div class="field-row" style="margin-bottom:10px">
+    <div class="field-row tx-date-filters" style="margin-bottom:10px">
       <div class="field"><label>Dari tanggal</label><input class="input" type="date" data-filter="date_from" value="${escapeHtml(S().txFilters.date_from || '')}"></div>
       <div class="field"><label>Sampai tanggal</label><input class="input" type="date" data-filter="date_to" value="${escapeHtml(S().txFilters.date_to || '')}"></div>
     </div>
@@ -241,7 +242,8 @@ export function renderTransactions() {
     ${sectionHead('Kalender')}
     <div id="tx-calendar">${calendarHtml()}</div>
     ${sectionHead('Daftar transaksi')}
-    <div id="tx-list">${listHtml()}</div>`;
+    <div id="tx-list">${listHtml()}</div>
+  </div>`;
 }
 
 export function mountTransactions() {
@@ -341,29 +343,47 @@ function resetFilters() {
 }
 
 function openDebtList() {
+  let page = 1;
   const rows = S().debts.map((d) => {
     const remaining = debtRemaining(d, S().debtPayments.filter((p) => p.debt_id === d.id));
     return `<div class="list-row clickable" data-debt-id="${d.id}">${iconBox('hand-coins', 'warning')}
       <div class="row-main"><div class="row-title">${escapeHtml(d.lender_name)}</div><div class="row-sub">${remaining === 0n ? 'Lunas' : `Jatuh tempo ${d.due_date ? formatDate(d.due_date, user().date_format) : '—'}`}</div></div>
       <div class="row-end"><div class="row-amount">${formatIDR(remaining)}</div><div class="row-sub">sisa</div></div></div>`;
-  }).join('');
-  openSheet(`<div class="sheet-head"><div><h2>Daftar utang</h2><p>${S().debts.length} pinjaman tercatat.</p></div></div><div class="card">${rows}</div>`, {
+  });
+  openSheet(`<div class="sheet-head"><div><h2>Daftar utang</h2><p>${S().debts.length} pinjaman tercatat.</p></div></div><div id="debt-list-page"></div>`, {
     onMount(content) {
-      content.querySelectorAll('[data-debt-id]').forEach((el) => el.onclick = () => openDebtDetail(el.dataset.debtId));
+      const box = content.querySelector('#debt-list-page');
+      const renderList = () => {
+        const pg = pageSlice(rows, page, 10); page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.join('')}</div>${pagerHtml(pg.page, pg.total, 10, 'debt-list-page')}`;
+        box.querySelectorAll('[data-debt-id]').forEach((el) => el.onclick = () => openDebtDetail(el.dataset.debtId));
+        box.querySelectorAll('[data-action="debt-list-page"]').forEach((btn) => { btn.onclick = () => { page = Number(btn.dataset.page); renderList(); }; });
+        refreshIcons(box);
+      };
+      renderList();
     }
   });
 }
 
 function openReceivableList() {
+  let page = 1;
   const rows = S().receivables.map((r) => {
     const remaining = receivableRemaining(r, S().receivablePayments.filter((p) => p.receivable_id === r.id));
     return `<div class="list-row clickable" data-receivable-id="${r.id}">${iconBox('handshake', 'violet')}
       <div class="row-main"><div class="row-title">${escapeHtml(r.borrower_name)}</div><div class="row-sub">${remaining === 0n ? 'Lunas' : `Jatuh tempo ${r.due_date ? formatDate(r.due_date, user().date_format) : '—'}`}</div></div>
       <div class="row-end"><div class="row-amount">${formatIDR(remaining)}</div><div class="row-sub">sisa</div></div></div>`;
-  }).join('');
-  openSheet(`<div class="sheet-head"><div><h2>Daftar piutang</h2><p>${S().receivables.length} piutang tercatat.</p></div></div><div class="card">${rows}</div>`, {
+  });
+  openSheet(`<div class="sheet-head"><div><h2>Daftar piutang</h2><p>${S().receivables.length} piutang tercatat.</p></div></div><div id="receivable-list-page"></div>`, {
     onMount(content) {
-      content.querySelectorAll('[data-receivable-id]').forEach((el) => el.onclick = () => openReceivableDetail(el.dataset.receivableId));
+      const box = content.querySelector('#receivable-list-page');
+      const renderList = () => {
+        const pg = pageSlice(rows, page, 10); page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.join('')}</div>${pagerHtml(pg.page, pg.total, 10, 'receivable-list-page')}`;
+        box.querySelectorAll('[data-receivable-id]').forEach((el) => el.onclick = () => openReceivableDetail(el.dataset.receivableId));
+        box.querySelectorAll('[data-action="receivable-list-page"]').forEach((btn) => { btn.onclick = () => { page = Number(btn.dataset.page); renderList(); }; });
+        refreshIcons(box);
+      };
+      renderList();
     }
   });
 }

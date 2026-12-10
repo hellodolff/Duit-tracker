@@ -762,10 +762,10 @@ export function openPocketDetail(pocketId) {
   const balance = ledger.get(pocket.id) || 0n;
   const allocated = allocatedByWallet(S().goalAllocations).get(pocket.id) || 0n;
   const available = balance - allocated;
-  const txs = S().transactions
+  const all = S().transactions
     .filter((t) => t.pocket_id === pocket.id || t.to_pocket_id === pocket.id)
-    .sort((a, b) => new Date(b.date) - new Date(a.date))
-    .slice(0, 12);
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+  let page = 1;
   const html = `
     ${sheetHead(pocket.name, 'Detail wallet')}
     <div class="card card-pad center" style="margin-bottom:16px">
@@ -949,7 +949,13 @@ export function openGoalDetail(goalId) {
       <button class="btn btn-danger" data-action="delete-goal" data-id="${goal.id}">${icon('trash-2')} Hapus</button>
     </div>
     ${sectionTitleHtml('Riwayat kantong')}
-    <div class="card">${allocations.length ? allocations.map((a) => `
+    <div id="goal-alloc-list"></div>`;
+  openSheet(html, {
+    onMount(content) {
+      const renderList = () => {
+        const box = content.querySelector('#goal-alloc-list');
+        const pg = pageSlice(allocations, page, 10); page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map((a) => `
       <div class="list-row">
         ${iconBox(a.direction === 'withdraw' ? 'arrow-up-right' : 'arrow-down-left', a.direction === 'withdraw' ? 'warning' : 'success')}
         <div class="row-main">
@@ -957,23 +963,15 @@ export function openGoalDetail(goalId) {
           <div class="row-sub">${escapeHtml(walletName(a.wallet_id))} · ${formatDate(a.date, user().date_format)}${a.note ? ` · ${escapeHtml(a.note)}` : ''}</div>
         </div>
         <button class="icon-btn plain" data-edit-allocation="${a.id}" aria-label="Ubah catatan kantong">${icon('pencil')}</button>
-      </div>`).join('') : '<div class="empty"><p>Belum ada dana yang diisi ke kantong ini.</p></div>'}</div>`;
-  openSheet(html, {
-    onMount(content) {
-      const renderList = () => {
-        const box = content.querySelector('#goal-alloc-list');
-        const pg = pageSlice(allocations, page, 10);
-        page = pg.page;
-        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map((a) => `
-      <div class="list-row clickable" data-alloc-id="${a.id}">
-        ${iconBox(a.direction === 'withdraw' ? 'arrow-up-right' : 'arrow-down-left', a.direction === 'withdraw' ? 'warning' : 'success')}
-        <div class="row-main">
-          <div class="row-title">${a.direction === 'withdraw' ? 'Tarik' : 'Isi'} kantong</div>
-          <div class="row-sub">${formatDate(a.date, user().date_format)} ? ${escapeHtml(walletName(a.wallet_id))}</div>
-        </div>
-        <div class="row-amount ${a.direction === 'withdraw' ? 'out' : 'in'}">${a.direction === 'withdraw' ? '-' : '+'}${formatIDR(a.amount)}</div>
-      </div>`).join('') : '<div class="empty"><p>Belum ada dana yang dialokasikan ke kantong ini.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'goal-alloc-page')}`;
-        box.querySelectorAll('[data-alloc-id]').forEach((el) => { el.onclick = () => openGoalAllocationForm(goal.id, null, el.dataset.allocId); });
+      </div>`).join('') : '<div class="empty"><p>Belum ada dana yang diisi ke kantong ini.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'goal-alloc-page')}`;
+        box.querySelectorAll('[data-edit-allocation]').forEach((b) => {
+          b.onclick = () => {
+            const allocation = S().goalAllocations.find((a) => a.id === b.dataset.editAllocation);
+            if (allocation) {
+              openGoalAllocationForm(goal.id, allocation.direction === 'withdraw' ? 'withdraw' : 'deposit', allocation.id);
+            }
+          };
+        });
         box.querySelectorAll('[data-action="goal-alloc-page"]').forEach((btn) => { btn.onclick = () => { page = Number(btn.dataset.page); renderList(); }; });
         refreshIcons(box);
       };
@@ -994,14 +992,6 @@ export function openGoalDetail(goalId) {
         });
         await done('Kantong dihapus.');
       };
-      content.querySelectorAll('[data-edit-allocation]').forEach((b) => {
-        b.onclick = () => {
-          const allocation = S().goalAllocations.find((a) => a.id === b.dataset.editAllocation);
-          if (allocation) {
-            openGoalAllocationForm(goal.id, allocation.direction === 'withdraw' ? 'withdraw' : 'deposit', allocation.id);
-          }
-        };
-      });
     }
   });
 }
@@ -1036,7 +1026,7 @@ export function openDebtDetail(debtId) {
   const paid = BigInt(debt.principal) - remaining;
   const pct = Math.round((Number(paid) / Number(debt.principal)) * 100);
   const html = `
-    ${sheetHead(debt.lender_name, `Detail utang ? ${remaining === 0n ? 'Lunas' : 'Berjalan'}`)}
+    ${sheetHead(debt.lender_name, `Detail utang · ${remaining === 0n ? 'Lunas' : 'Berjalan'}`)}
     <div class="card card-pad center" style="margin-bottom:16px">
       <div class="row-sub">Sisa utang</div>
       <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(remaining)}</div>
@@ -1057,7 +1047,7 @@ export function openDebtDetail(debtId) {
         const pg = pageSlice(payments, page, 10); page = pg.page;
         box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map((p) => `
       <div class="list-row">${iconBox('circle-check-big', 'warning')}
-        <div class="row-main"><div class="row-title">${formatIDR(p.amount)}</div><div class="row-sub">${formatDate(p.date, user().date_format)}${p.note ? ` ? ${escapeHtml(p.note)}` : ''}</div></div>
+        <div class="row-main"><div class="row-title">${formatIDR(p.amount)}</div><div class="row-sub">${formatDate(p.date, user().date_format)}${p.note ? ` · ${escapeHtml(p.note)}` : ''}</div></div>
         <button class="icon-btn plain" data-edit-payment="${p.id}" aria-label="Ubah pembayaran">${icon('pencil')}</button>
       </div>`).join('') : '<div class="empty"><p>Belum ada pembayaran.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'debt-pay-page')}`;
         box.querySelectorAll('[data-edit-payment]').forEach((b) => b.onclick = () => openDebtPaymentForm(debt.id, b.dataset.editPayment));
@@ -1091,7 +1081,7 @@ export function openReceivableDetail(receivableId) {
   const paid = BigInt(item.principal) - remaining;
   const pct = Math.round((Number(paid) / Number(item.principal)) * 100);
   const html = `
-    ${sheetHead(item.borrower_name, `Detail piutang ? ${remaining === 0n ? 'Lunas' : 'Berjalan'}`)}
+    ${sheetHead(item.borrower_name, `Detail piutang · ${remaining === 0n ? 'Lunas' : 'Berjalan'}`)}
     <div class="card card-pad center" style="margin-bottom:16px">
       <div class="row-sub">Sisa piutang</div>
       <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(remaining)}</div>
@@ -1112,7 +1102,7 @@ export function openReceivableDetail(receivableId) {
         const pg = pageSlice(payments, page, 10); page = pg.page;
         box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map((p) => `
       <div class="list-row">${iconBox('circle-check-big', 'violet')}
-        <div class="row-main"><div class="row-title">${formatIDR(p.amount)}</div><div class="row-sub">${formatDate(p.date, user().date_format)}${p.note ? ` ? ${escapeHtml(p.note)}` : ''}</div></div>
+        <div class="row-main"><div class="row-title">${formatIDR(p.amount)}</div><div class="row-sub">${formatDate(p.date, user().date_format)}${p.note ? ` · ${escapeHtml(p.note)}` : ''}</div></div>
         <button class="icon-btn plain" data-edit-payment="${p.id}" aria-label="Ubah pembayaran">${icon('pencil')}</button>
       </div>`).join('') : '<div class="empty"><p>Belum ada pembayaran diterima.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'recv-pay-page')}`;
         box.querySelectorAll('[data-edit-payment]').forEach((b) => b.onclick = () => openReceivablePaymentForm(item.id, b.dataset.editPayment));
@@ -1713,14 +1703,14 @@ export function openInstallmentDetail(installmentId) {
     ${installment.status === 'active' && hasPayments ? `<button class="btn btn-danger btn-block" style="margin-top:10px" data-action="cancel-installment" data-id="${installment.id}">${icon('circle-slash')} Hentikan cicilan</button>` : ''}
     <button class="btn btn-danger btn-block" style="margin-top:10px" data-action="delete-installment" data-id="${installment.id}">${icon('trash-2')} Hapus cicilan</button>
     ${sectionTitleHtml('Jadwal angsuran')}
-    <div class="card">${scheduleRows}</div>`;
+    <div id="installment-schedule"></div>`;
   openSheet(html, {
     onMount(content) {
       const renderList = () => {
         const box = content.querySelector('#installment-schedule');
         const pg = pageSlice(state.entries, page, 10); page = pg.page;
         box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map(scheduleRow).join('') : '<div class="empty"><p>Belum ada jadwal cicilan.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'inst-page')}`;
-        box.querySelectorAll('[data-pay-entry]').forEach((btn) => { btn.onclick = () => openInstallmentPayForm(installment.id, btn.dataset.payEntry); });
+        box.querySelectorAll('[data-pay-entry]').forEach((btn) => { btn.onclick = () => openInstallmentPaymentForm(btn.dataset.payEntry); });
         box.querySelectorAll('[data-action="inst-page"]').forEach((btn)=>{btn.onclick=()=>{page=Number(btn.dataset.page);renderList();};});
         refreshIcons(box);
       };
@@ -1903,7 +1893,7 @@ export function openCardDetail(cardId) {
     <button class="btn btn-ghost btn-block" style="margin-top:10px" data-action="edit-card" data-id="${card.id}">${icon('pencil')} Ubah kartu</button>
     <button class="btn btn-danger btn-block" style="margin-top:10px" data-action="delete-card" data-id="${card.id}">${icon('trash-2')} Hapus kartu</button>
     ${sectionTitleHtml('Transaksi kartu')}
-    <div class="card">${rows.length ? rows.map((t) => transactionRow(t)).join('') : '<div class="empty"><p>Belum ada transaksi pada kartu ini.</p></div>'}</div>`;
+    <div id="card-tx-list"></div>`;
   openSheet(html, {
     onMount(content) {
       const renderList = () => {

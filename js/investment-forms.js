@@ -172,7 +172,7 @@ export function openInvestmentTxForm(kind, investmentId) {
         ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue()}">`)}
         ${field('Catatan', `<input class="input" name="note" maxlength="80" placeholder="Opsional">`)}
       </div>
-      <div class="row-sub">${kind === 'sell' ? `Tersedia: ${available} ? Modal/unit: ${formatIDR(position.avgCost || 0n)}` : (isIdx ? 'Total = lot x 100 x harga per lembar.' : 'Total akan dihitung otomatis dari unit x harga.')}</div>`;
+      <div class="row-sub">${kind === 'sell' ? `Tersedia: ${available} · Modal/unit: ${formatIDR(position.avgCost || 0n)}` : (isIdx ? 'Total = lot x 100 x harga per lembar.' : 'Total akan dihitung otomatis dari unit × harga.')}</div>`;
   }
   const html = `
     <div class="sheet-head"><div><h2>${labels[kind]}</h2><p>${escapeHtml(inv.name)}</p></div></div>
@@ -278,7 +278,7 @@ export function openInvestmentDetail(id) {
       <div class="list-row">
         ${iconBox(t.type === 'buy' ? 'arrow-down-left' : t.type === 'sell' ? 'arrow-up-right' : 'refresh-cw', t.type === 'buy' ? 'success' : t.type === 'sell' ? 'danger' : '')}
         <div class="row-main"><div class="row-title">${t.type === 'buy' ? 'Pembelian' : t.type === 'sell' ? 'Penjualan' : 'Update harga'}</div>
-        <div class="row-sub">${formatDate(t.date, user().date_format)}${t.units_scaled ? ` ? ${formatUnits(t.units_scaled)} unit` : ''}</div></div>
+        <div class="row-sub">${formatDate(t.date, user().date_format)}${t.units_scaled ? ` · ${formatUnits(t.units_scaled)} unit` : ''}</div></div>
         <div class="row-end"><div class="row-amount">${t.amount ? formatIDR(t.amount) : '-'}</div><div class="row-sub">${formatIDR(t.price)}/unit</div></div>
       </div>`).join('') : '<div class="empty"><p>Belum ada transaksi pada aset ini.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'invest-tx-page')}`;
         box.querySelectorAll('[data-action="invest-tx-page"]').forEach((btn) => { btn.onclick = () => { page = Number(btn.dataset.page); renderList(); }; });
