@@ -242,6 +242,27 @@ export function downloadCSV(filename, rows) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export function pageSlice(items, page, size = 10) {
+  const total = items.length;
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  const safe = Math.min(Math.max(1, Number(page) || 1), totalPages);
+  const start = (safe - 1) * size;
+  return { total, totalPages, page: safe, start, items: items.slice(start, start + size) };
+}
+
+export function pagerHtml(page, total, size = 10, action = 'page') {
+  const totalPages = Math.max(1, Math.ceil(total / size));
+  if (totalPages <= 1) return total > 0 ? `<div class="pagination-info pagination-info-alone">Menampilkan ${total} data</div>` : '';
+  const safe = Math.min(Math.max(1, page), totalPages);
+  const from = (safe - 1) * size + 1;
+  const to = Math.min(safe * size, total);
+  return `<div class="pagination">
+    <button class="btn btn-outline btn-sm" data-action="${action}" data-page="${safe - 1}" ${safe <= 1 ? 'disabled' : ''}>${icon('chevron-left')} Sebelumnya</button>
+    <div class="pagination-info"><b>${from}-${to}</b> dari ${total}</div>
+    <button class="btn btn-outline btn-sm" data-action="${action}" data-page="${safe + 1}" ${safe >= totalPages ? 'disabled' : ''}>Berikutnya ${icon('chevron-right')}</button>
+  </div>`;
+}
+
 export function debounce(fn, delay = 200) {
   let timer;
   return (...args) => {

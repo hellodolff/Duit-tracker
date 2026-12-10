@@ -4,7 +4,7 @@ import { INVESTMENT_TYPES, AUTO_PRICE_MARKETS, MARKET_BY_INVESTMENT_TYPE } from 
 import { UNITS_SCALE } from './config.js';
 import {
   uuid, nowISO, escapeHtml, icon, formatIDR, formatUnits, parseRupiah, parseUnits,
-  roundDiv, formatDate, formatDateTime, dateKey, dayLabel, openSheet, closeSheet, confirmDialog, toast, refreshIcons
+  roundDiv, formatDate, formatDateTime, dateKey, dayLabel, openSheet, closeSheet, confirmDialog, toast, refreshIcons, pageSlice, pagerHtml
 } from './utils.js';
 import {
   projectedBalances, replayInvestments, investmentMetrics, computePocketBalances, availableBalances
@@ -239,6 +239,7 @@ export function openInvestmentDetail(id) {
   const position = positionOf(inv.id);
   const metrics = investmentMetrics(position, inv.current_price);
   const history = S().investmentTx.filter((t) => t.investment_id === inv.id).sort((a, b) => b.date.localeCompare(a.date));
+  let page = 1;
   const type = INVESTMENT_TYPES.find((t) => t.id === inv.type);
   const auto = inv.auto_price && inv.market !== 'manual';
   const html = `
@@ -266,14 +267,24 @@ export function openInvestmentDetail(id) {
       <button class="btn btn-danger" data-action="invest-delete" data-id="${inv.id}">${icon('trash-2')} Hapus</button>
     </div>
     ${sectionHead('Riwayat transaksi')}
-    <div class="card">${history.length ? history.map((t) => `
-      <div class="list-row">${iconBox(t.type === 'buy' ? 'arrow-down-left' : t.type === 'sell' ? 'arrow-up-right' : 'refresh-cw', t.type === 'buy' ? 'success' : t.type === 'sell' ? 'danger' : '')}
-        <div class="row-main"><div class="row-title">${t.type === 'buy' ? 'Pembelian' : t.type === 'sell' ? 'Penjualan' : 'Update harga'}</div>
-        <div class="row-sub">${formatDate(t.date, user().date_format)}${t.units_scaled ? ` · ${formatUnits(t.units_scaled)} unit` : ''}</div></div>
-        <div class="row-end"><div class="row-amount">${t.amount ? formatIDR(t.amount) : '-'}</div><div class="row-sub">${formatIDR(t.price)}/unit</div></div>
-      </div>`).join('') : '<div class="empty"><p>Belum ada transaksi pada aset ini.</p></div>'}</div>`;
+    <div id="invest-tx-list"></div>`;
   openSheet(html, {
     onMount(content) {
+      const renderList = () => {
+        const box = content.querySelector('#invest-tx-list');
+        const pg = pageSlice(history, page, 10);
+        page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map((t) => `
+      <div class="list-row">
+        ${iconBox(t.type === 'buy' ? 'arrow-down-left' : t.type === 'sell' ? 'arrow-up-right' : 'refresh-cw', t.type === 'buy' ? 'success' : t.type === 'sell' ? 'danger' : '')}
+        <div class="row-main"><div class="row-title">${t.type === 'buy' ? 'Pembelian' : t.type === 'sell' ? 'Penjualan' : 'Update harga'}</div>
+        <div class="row-sub">${formatDate(t.date, user().date_format)}${t.units_scaled ? ` ? ${formatUnits(t.units_scaled)} unit` : ''}</div></div>
+        <div class="row-end"><div class="row-amount">${t.amount ? formatIDR(t.amount) : '-'}</div><div class="row-sub">${formatIDR(t.price)}/unit</div></div>
+      </div>`).join('') : '<div class="empty"><p>Belum ada transaksi pada aset ini.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'invest-tx-page')}`;
+        box.querySelectorAll('[data-action="invest-tx-page"]').forEach((btn) => { btn.onclick = () => { page = Number(btn.dataset.page); renderList(); }; });
+        refreshIcons(box);
+      };
+      renderList();
       content.querySelector('[data-action="invest-buy"]').onclick = () => openInvestmentTxForm('buy', inv.id);
       content.querySelector('[data-action="invest-sell"]').onclick = () => openInvestmentTxForm('sell', inv.id);
       content.querySelector('[data-action="invest-price"]').onclick = () => openInvestmentTxForm('price', inv.id);

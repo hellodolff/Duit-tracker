@@ -6,7 +6,7 @@ import {
 } from './constants.js';
 import {
   uuid, nowISO, escapeHtml, icon, formatIDR, parseRupiah, formatDate, dayLabel,
-  openSheet, closeSheet, confirmDialog, toast, refreshIcons
+  openSheet, closeSheet, confirmDialog, toast, refreshIcons, pageSlice, pagerHtml
 } from './utils.js';
 import {
   projectedBalances, debtRemaining, receivableRemaining, computePocketBalances,
@@ -783,9 +783,19 @@ export function openPocketDetail(pocketId) {
     </div>
     <button class="btn btn-outline btn-block" style="margin-top:10px" data-action="adjust-pocket" data-id="${pocket.id}">${icon('scale')} Sesuaikan saldo</button>
     ${sectionTitleHtml('Transaksi terbaru')}
-    <div class="card">${txs.length ? txs.map((t) => transactionRow(t)).join('') : '<div class="empty"><p>Belum ada transaksi pada wallet ini.</p></div>'}</div>`;
+    <div id="pocket-tx-list"></div>`;
   openSheet(html, {
     onMount(content) {
+      const renderList = () => {
+        const box = content.querySelector('#pocket-tx-list');
+        const pg = pageSlice(all, page, 10);
+        page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map((t) => transactionRow(t)).join('') : '<div class="empty"><p>Belum ada transaksi pada wallet ini.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'pocket-tx-page')}`;
+        box.querySelectorAll('[data-tx-id]').forEach((row) => row.onclick = () => openTransactionDetail(row.dataset.txId));
+        box.querySelectorAll('[data-action="pocket-tx-page"]').forEach((btn) => { btn.onclick = () => { page = Number(btn.dataset.page); renderList(); }; });
+        refreshIcons(box);
+      };
+      renderList();
       content.querySelectorAll('[data-action="edit-pocket"]').forEach((b) => b.onclick = () => openPocketForm(pocket.id));
       content.querySelectorAll('[data-action="transfer"]').forEach((b) => b.onclick = () => openTransferForm());
       content.querySelector('[data-action="adjust-pocket"]')?.addEventListener('click', () => openWalletAdjustmentForm(pocket.id));
@@ -805,7 +815,6 @@ export function openPocketDetail(pocketId) {
         await db.commit({ deletes: { pockets: [pocket.id] }, recalc: true });
         await done('Wallet dihapus.');
       };
-      content.querySelectorAll('[data-tx-id]').forEach((row) => row.onclick = () => openTransactionDetail(row.dataset.txId));
     }
   });
 }
@@ -918,6 +927,7 @@ export function openGoalDetail(goalId) {
   const allocations = S().goalAllocations
     .filter((a) => a.goal_id === goal.id)
     .sort((a, b) => new Date(b.date) - new Date(a.date));
+  let page = 1;
   const walletName = (id) => S().pockets.find((p) => p.id === id)?.name || 'Wallet';
   const html = `
     ${sheetHead(goal.name, goal.note || 'Detail kantong')}
@@ -950,6 +960,24 @@ export function openGoalDetail(goalId) {
       </div>`).join('') : '<div class="empty"><p>Belum ada dana yang diisi ke kantong ini.</p></div>'}</div>`;
   openSheet(html, {
     onMount(content) {
+      const renderList = () => {
+        const box = content.querySelector('#goal-alloc-list');
+        const pg = pageSlice(allocations, page, 10);
+        page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map((a) => `
+      <div class="list-row clickable" data-alloc-id="${a.id}">
+        ${iconBox(a.direction === 'withdraw' ? 'arrow-up-right' : 'arrow-down-left', a.direction === 'withdraw' ? 'warning' : 'success')}
+        <div class="row-main">
+          <div class="row-title">${a.direction === 'withdraw' ? 'Tarik' : 'Isi'} kantong</div>
+          <div class="row-sub">${formatDate(a.date, user().date_format)} ? ${escapeHtml(walletName(a.wallet_id))}</div>
+        </div>
+        <div class="row-amount ${a.direction === 'withdraw' ? 'out' : 'in'}">${a.direction === 'withdraw' ? '-' : '+'}${formatIDR(a.amount)}</div>
+      </div>`).join('') : '<div class="empty"><p>Belum ada dana yang dialokasikan ke kantong ini.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'goal-alloc-page')}`;
+        box.querySelectorAll('[data-alloc-id]').forEach((el) => { el.onclick = () => openGoalAllocationForm(goal.id, null, el.dataset.allocId); });
+        box.querySelectorAll('[data-action="goal-alloc-page"]').forEach((btn) => { btn.onclick = () => { page = Number(btn.dataset.page); renderList(); }; });
+        refreshIcons(box);
+      };
+      renderList();
       content.querySelector('[data-action="allocate-goal"]').onclick = () => openGoalAllocationForm(goal.id, 'deposit');
       content.querySelector('[data-action="withdraw-goal"]').onclick = () => openGoalAllocationForm(goal.id, 'withdraw');
       content.querySelector('[data-action="edit-goal"]').onclick = () => openGoalForm(goal.id);
@@ -1003,11 +1031,12 @@ export function openDebtDetail(debtId) {
   const debt = S().debts.find((d) => d.id === debtId);
   if (!debt) return;
   const payments = S().debtPayments.filter((p) => p.debt_id === debt.id).sort((a, b) => b.date.localeCompare(a.date));
+  let page = 1;
   const remaining = debtRemaining(debt, payments);
   const paid = BigInt(debt.principal) - remaining;
   const pct = Math.round((Number(paid) / Number(debt.principal)) * 100);
   const html = `
-    ${sheetHead(debt.lender_name, `Detail utang · ${remaining === 0n ? 'Lunas' : 'Berjalan'}`)}
+    ${sheetHead(debt.lender_name, `Detail utang ? ${remaining === 0n ? 'Lunas' : 'Berjalan'}`)}
     <div class="card card-pad center" style="margin-bottom:16px">
       <div class="row-sub">Sisa utang</div>
       <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(remaining)}</div>
@@ -1019,14 +1048,23 @@ export function openDebtDetail(debtId) {
       <button class="btn btn-ghost" data-action="edit-debt" data-id="${debt.id}">${icon('pencil')} Ubah</button>
       <button class="btn btn-danger" data-action="delete-debt" data-id="${debt.id}">${icon('trash-2')} Hapus</button>
     </div>
-    ${sectionTitleHtml('Riwayat cicilan')}
-    <div class="card">${payments.length ? payments.map((p) => `
-      <div class="list-row" data-payment-id="${p.id}">${iconBox('circle-check-big', 'warning')}
-        <div class="row-main"><div class="row-title">${formatIDR(p.amount)}</div><div class="row-sub">${formatDate(p.date, user().date_format)}${p.note ? ` · ${escapeHtml(p.note)}` : ''}</div></div>
-        <button class="icon-btn plain" data-edit-payment="${p.id}" aria-label="Ubah pembayaran">${icon('pencil')}</button>
-      </div>`).join('') : '<div class="empty"><p>Belum ada pembayaran.</p></div>'}</div>`;
+    ${sectionTitleHtml('Riwayat pembayaran')}
+    <div id="debt-pay-list"></div>`;
   openSheet(html, {
     onMount(content) {
+      const renderList = () => {
+        const box = content.querySelector('#debt-pay-list');
+        const pg = pageSlice(payments, page, 10); page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map((p) => `
+      <div class="list-row">${iconBox('circle-check-big', 'warning')}
+        <div class="row-main"><div class="row-title">${formatIDR(p.amount)}</div><div class="row-sub">${formatDate(p.date, user().date_format)}${p.note ? ` ? ${escapeHtml(p.note)}` : ''}</div></div>
+        <button class="icon-btn plain" data-edit-payment="${p.id}" aria-label="Ubah pembayaran">${icon('pencil')}</button>
+      </div>`).join('') : '<div class="empty"><p>Belum ada pembayaran.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'debt-pay-page')}`;
+        box.querySelectorAll('[data-edit-payment]').forEach((b) => b.onclick = () => openDebtPaymentForm(debt.id, b.dataset.editPayment));
+        box.querySelectorAll('[data-action="debt-pay-page"]').forEach((btn)=>{btn.onclick=()=>{page=Number(btn.dataset.page);renderList();};});
+        refreshIcons(box);
+      };
+      renderList();
       content.querySelector('[data-action="pay-debt"]').onclick = () => openDebtPaymentForm(debt.id);
       content.querySelector('[data-action="edit-debt"]').onclick = () => openDebtForm(debt.id);
       content.querySelector('[data-action="delete-debt"]').onclick = async () => {
@@ -1040,7 +1078,6 @@ export function openDebtDetail(debtId) {
         });
         await done('Utang dihapus.');
       };
-      content.querySelectorAll('[data-edit-payment]').forEach((b) => b.onclick = () => openDebtPaymentForm(debt.id, b.dataset.editPayment));
     }
   });
 }
@@ -1049,11 +1086,12 @@ export function openReceivableDetail(receivableId) {
   const item = S().receivables.find((r) => r.id === receivableId);
   if (!item) return;
   const payments = S().receivablePayments.filter((p) => p.receivable_id === item.id).sort((a, b) => b.date.localeCompare(a.date));
+  let page = 1;
   const remaining = receivableRemaining(item, payments);
   const paid = BigInt(item.principal) - remaining;
   const pct = Math.round((Number(paid) / Number(item.principal)) * 100);
   const html = `
-    ${sheetHead(item.borrower_name, `Detail piutang · ${remaining === 0n ? 'Lunas' : 'Berjalan'}`)}
+    ${sheetHead(item.borrower_name, `Detail piutang ? ${remaining === 0n ? 'Lunas' : 'Berjalan'}`)}
     <div class="card card-pad center" style="margin-bottom:16px">
       <div class="row-sub">Sisa piutang</div>
       <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(remaining)}</div>
@@ -1066,13 +1104,22 @@ export function openReceivableDetail(receivableId) {
       <button class="btn btn-danger" data-action="delete-receivable" data-id="${item.id}">${icon('trash-2')} Hapus</button>
     </div>
     ${sectionTitleHtml('Riwayat pembayaran')}
-    <div class="card">${payments.length ? payments.map((p) => `
-      <div class="list-row">${iconBox('circle-check-big', 'violet')}
-        <div class="row-main"><div class="row-title">${formatIDR(p.amount)}</div><div class="row-sub">${formatDate(p.date, user().date_format)}${p.note ? ` · ${escapeHtml(p.note)}` : ''}</div></div>
-        <button class="icon-btn plain" data-edit-payment="${p.id}" aria-label="Ubah pembayaran">${icon('pencil')}</button>
-      </div>`).join('') : '<div class="empty"><p>Belum ada pembayaran diterima.</p></div>'}</div>`;
+    <div id="recv-pay-list"></div>`;
   openSheet(html, {
     onMount(content) {
+      const renderList = () => {
+        const box = content.querySelector('#recv-pay-list');
+        const pg = pageSlice(payments, page, 10); page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map((p) => `
+      <div class="list-row">${iconBox('circle-check-big', 'violet')}
+        <div class="row-main"><div class="row-title">${formatIDR(p.amount)}</div><div class="row-sub">${formatDate(p.date, user().date_format)}${p.note ? ` ? ${escapeHtml(p.note)}` : ''}</div></div>
+        <button class="icon-btn plain" data-edit-payment="${p.id}" aria-label="Ubah pembayaran">${icon('pencil')}</button>
+      </div>`).join('') : '<div class="empty"><p>Belum ada pembayaran diterima.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'recv-pay-page')}`;
+        box.querySelectorAll('[data-edit-payment]').forEach((b) => b.onclick = () => openReceivablePaymentForm(item.id, b.dataset.editPayment));
+        box.querySelectorAll('[data-action="recv-pay-page"]').forEach((btn)=>{btn.onclick=()=>{page=Number(btn.dataset.page);renderList();};});
+        refreshIcons(box);
+      };
+      renderList();
       content.querySelector('[data-action="pay-receivable"]').onclick = () => openReceivablePaymentForm(item.id);
       content.querySelector('[data-action="edit-receivable"]').onclick = () => openReceivableForm(item.id);
       content.querySelector('[data-action="delete-receivable"]').onclick = async () => {
@@ -1086,7 +1133,6 @@ export function openReceivableDetail(receivableId) {
         });
         await done('Piutang dihapus.');
       };
-      content.querySelectorAll('[data-edit-payment]').forEach((b) => b.onclick = () => openReceivablePaymentForm(item.id, b.dataset.editPayment));
     }
   });
 }
@@ -1670,6 +1716,15 @@ export function openInstallmentDetail(installmentId) {
     <div class="card">${scheduleRows}</div>`;
   openSheet(html, {
     onMount(content) {
+      const renderList = () => {
+        const box = content.querySelector('#installment-schedule');
+        const pg = pageSlice(state.entries, page, 10); page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map(scheduleRow).join('') : '<div class="empty"><p>Belum ada jadwal cicilan.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'inst-page')}`;
+        box.querySelectorAll('[data-pay-entry]').forEach((btn) => { btn.onclick = () => openInstallmentPayForm(installment.id, btn.dataset.payEntry); });
+        box.querySelectorAll('[data-action="inst-page"]').forEach((btn)=>{btn.onclick=()=>{page=Number(btn.dataset.page);renderList();};});
+        refreshIcons(box);
+      };
+      renderList();
       content.querySelector('[data-action="pay-installment"]')?.addEventListener('click', (event) => {
         openInstallmentPaymentForm(event.currentTarget.dataset.id);
       });
@@ -1818,6 +1873,7 @@ export function openCardDetail(cardId) {
   const rows = S().transactions
     .filter((t) => t.credit_card_id === card.id)
     .sort((a, b) => new Date(b.date) - new Date(a.date));
+  let page = 1;
   const relatedInstallments = S().cardInstallments.filter((item) => item.credit_card_id === card.id);
   const html = `
     ${sheetHead(card.name, card.issuer ? `${escapeHtml(card.issuer)}${card.last4 ? ` ···· ${escapeHtml(card.last4)}` : ''}` : 'Detail kartu kredit')}
@@ -1850,6 +1906,16 @@ export function openCardDetail(cardId) {
     <div class="card">${rows.length ? rows.map((t) => transactionRow(t)).join('') : '<div class="empty"><p>Belum ada transaksi pada kartu ini.</p></div>'}</div>`;
   openSheet(html, {
     onMount(content) {
+      const renderList = () => {
+        const box = content.querySelector('#card-tx-list');
+        const pg = pageSlice(rows, page, 10);
+        page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map((t) => transactionRow(t)).join('') : '<div class="empty"><p>Belum ada transaksi pada kartu ini.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'card-tx-page')}`;
+        box.querySelectorAll('[data-tx-id]').forEach((row) => row.onclick = () => openTransactionDetail(row.dataset.txId));
+        box.querySelectorAll('[data-action="card-tx-page"]').forEach((btn) => { btn.onclick = () => { page = Number(btn.dataset.page); renderList(); }; });
+        refreshIcons(box);
+      };
+      renderList();
       content.querySelector('[data-action="card-charge"]').onclick = () => openCardChargeForm(card.id, null, 'card_charge');
       content.querySelector('[data-action="card-refund"]').onclick = () => openCardChargeForm(card.id, null, 'card_refund');
       content.querySelector('[data-action="card-pay"]').onclick = () => openCardPaymentForm(card.id);
@@ -1865,7 +1931,7 @@ export function openCardDetail(cardId) {
         await db.commit({ deletes: { credit_cards: [card.id] } });
         await done('Kartu dihapus.');
       };
-      content.querySelectorAll('[data-tx-id]').forEach((row) => row.onclick = () => openTransactionDetail(row.dataset.txId));
+
     }
   });
 }
