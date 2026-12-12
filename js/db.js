@@ -185,6 +185,16 @@ export function createLocalDB() {
       const row = await request(db.transaction(table, 'readonly').objectStore(table).get(id));
       return normalizeRow(table, row);
     },
+    async update(table, id, patch) {
+      const db = await open();
+      const tx = db.transaction(table, 'readwrite');
+      const store = tx.objectStore(table);
+      const current = await request(store.get(id));
+      if (!current) { await txDone(tx); return false; }
+      await request(store.put({ ...current, ...patch }));
+      await txDone(tx);
+      return true;
+    },
     async commit(changes = {}) {
       const db = await open();
       const tx = db.transaction(DB_STORES, 'readwrite');
@@ -317,6 +327,15 @@ export function createSupabaseDB() {
         const { data, error } = await sb.from(table).select('*').eq('id', id).maybeSingle();
         if (error) throw error;
         return normalizeRow(table, data);
+      } catch (err) {
+        throw friendlySupabaseError(err);
+      }
+    },
+    async update(table, id, patch) {
+      const sb = await ensure();
+      try {
+        const { error } = await sb.from(table).update(patch).eq('id', id);
+        if (error) throw error;
       } catch (err) {
         throw friendlySupabaseError(err);
       }

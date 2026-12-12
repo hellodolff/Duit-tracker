@@ -53,7 +53,9 @@ async function loadData() {
   if (scheduleUpdates.length) {
     const updatesById = new Map(scheduleUpdates.map((entry) => [entry.id, entry]));
     scheduledEntries = cardInstallmentEntries.map((entry) => updatesById.get(entry.id) || entry);
-    await db.commit({ puts: { card_installment_entries: scheduleUpdates } });
+    await Promise.all(scheduleUpdates.map((entry) => db.update(
+      'card_installment_entries', entry.id, { due_date: entry.due_date }
+    )));
   }
 
   Object.assign(state, {
