@@ -1655,6 +1655,7 @@ export function openInstallmentDetail(installmentId) {
   const summary = installmentSummaryState();
   const state = summary.byInstallment.get(installment.id);
   if (!state) return;
+  let page = 1;
   const pct = state.totalAmount > 0n ? Math.min(100, Number((state.paidAmount * 100n) / state.totalAmount)) : 0;
   const nextEntry = state.entries.find((entry) => entry.remainingAmount > 0n);
   const hasPayments = hasInstallmentPayments(installment.id);
@@ -1677,7 +1678,7 @@ export function openInstallmentDetail(installmentId) {
         ? `<button class="btn btn-outline" style="min-height:38px;padding:0 12px" data-pay-entry="${entry.id}">Bayar</button>`
         : ''}
     </div>`;
-  }).join('');
+  });
 
   const html = `
     ${sheetHead(installment.name, `${card?.name || 'Kartu'} · ${statusLabel}`)}
@@ -1708,8 +1709,8 @@ export function openInstallmentDetail(installmentId) {
     onMount(content) {
       const renderList = () => {
         const box = content.querySelector('#installment-schedule');
-        const pg = pageSlice(state.entries, page, 10); page = pg.page;
-        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.map(scheduleRow).join('') : '<div class="empty"><p>Belum ada jadwal cicilan.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'inst-page')}`;
+        const pg = pageSlice(scheduleRows, page, 10); page = pg.page;
+        box.innerHTML = `<div class="card">${pg.items.length ? pg.items.join('') : '<div class="empty"><p>Belum ada jadwal cicilan.</p></div>'}</div>${pagerHtml(pg.page, pg.total, 10, 'inst-page')}`;
         box.querySelectorAll('[data-pay-entry]').forEach((btn) => { btn.onclick = () => openInstallmentPaymentForm(btn.dataset.payEntry); });
         box.querySelectorAll('[data-action="inst-page"]').forEach((btn)=>{btn.onclick=()=>{page=Number(btn.dataset.page);renderList();};});
         refreshIcons(box);
