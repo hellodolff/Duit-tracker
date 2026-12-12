@@ -7,6 +7,7 @@ import {
   totalAllocated, goalPct, goalMonthlySuggestion, cardBalances, cardAvailableLimit,
   cardBillSummary, totalCardBills, projectedCardBalances, installmentSummary,
   installmentDueTotal, installmentRemainingTotal, installmentState, buildInstallmentSchedule,
+  firstInstallmentDueDate, backfillInstallmentDueDates,
   parsePercentBps, formatPercentBps, feeFromRateBps, computeFeeRateBps
 } from '../js/finance.js';
 import { UNITS_SCALE } from '../js/config.js';
@@ -221,6 +222,54 @@ test('net worth mengurangi tagihan kartu kredit', () => {
   });
   assert.equal(worth.cardBills, 650000n);
   assert.equal(worth.total, 9350000n);
+});
+
+
+
+function localDateKey(iso) {
+  const d = new Date(iso);
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+}
+
+function purchaseDay(day) { return new Date(2026, 11, day, 12, 0, 0, 0).toISOString(); }
+
+test('cicilan memakai tanggal cetak 4 + jatuh tempo 19 + siklus bulan', () => {
+  const schedule = buildInstallmentSchedule({
+    principal: 1000000n, tenor: 3, monthly: 334000n, startDate: purchaseDay(1), fee: 0n,
+    statementDay: 4, dueDay: 19
+  });
+  assert.deepEqual(schedule.entries.map((entry) => localDateKey(entry.due_date)), [
+    '2026-12-19', '2027-01-19', '2027-02-19'
+  ]);
+  assert.equal(schedule.total, 1000000n);
+  assert.equal(schedule.entries.reduce((sum, entry) => sum + entry.amount, 0n), schedule.total);
+  assert.equal(localDateKey(firstInstallmentDueDate(purchaseDay(4), 4, 19)), '2026-12-19');
+  assert.equal(localDateKey(firstInstallmentDueDate(purchaseDay(5), 4, 19)), '2027-01-19');
+  assert.equal(localDateKey(firstInstallmentDueDate(purchaseDay(1), null, null)), localDateKey(purchaseDay(1)));
+});
+
+test('backfill existing installment hanya perbaiki due_date, termasuk payment history', () => {
+  const printed4due19 = [{ id: 'c', statement_day: 4, due_day: 19 }];
+  const installment = { id: 'i', credit_card_id: 'c', start_date: localDateKey(purchaseDay(1)) };
+  const original = {
+    id: 'e1', installment_id: 'i', sequence: 1, due_date: purchaseDay(1),
+    amount: 333n, principal_amount: 333n, paid_marker: 'keep'
+  };
+  const updates = backfillInstallmentDueDates([installment], [original], printed4due19);
+  assert.equal(updates.length, 1);
+  assert.deepEqual(updates[0], { ...original, due_date: updates[0].due_date });
+  assert.equal(localDateKey(updates[0].due_date), '2026-12-19');
+  assert.equal(updates[0].amount, original.amount);
+  assert.equal(updates[0].principal_amount, original.principal_amount);
+  assert.equal(updates[0].paid_marker, original.paid_marker);
+
+  const generated = buildInstallmentSchedule({
+    principal: 1000n, tenor: 3, monthly: 333n,
+    startDate: purchaseDay(1), statementDay: 4, dueDay: 19
+  }).entries.map((entry, i) => ({ ...entry, id: 'e' + (i + 1), installment_id: 'i' }));
+  assert.deepEqual(backfillInstallmentDueDates(
+    [{ ...installment, start_date: purchaseDay(1) }], generated, printed4due19
+  ), []);
 });
 
 test('jadwal cicilan memakai matematika BIGINT dan jumlah pembayaran pas', () => {

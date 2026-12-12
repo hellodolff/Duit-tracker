@@ -284,6 +284,52 @@ export function addMonthsClamped(iso, months) {
   return target.toISOString();
 }
 
+function purchaseDateOnly(value) {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split('-').map(Number);
+    return new Date(year, month - 1, day, 12, 0, 0, 0);
+  }
+  return new Date(value);
+}
+
+// Cicilan pertama mengikuti cycle kartu: printed -> due; transaksi -> statement period.
+export function firstInstallmentDueDate(purchaseDate, statementDay, dueDay) {
+  const statement = Number(statementDay);
+  const due = Number(dueDay);
+  if (!statementDay || !dueDay || !Number.isInteger(statement) || !Number.isInteger(due)
+    || statement < 1 || statement > 28 || due < 1 || due > 28) return purchaseDate;
+
+  const base = purchaseDateOnly(purchaseDate);
+  if (Number.isNaN(base.getTime())) return purchaseDate;
+  const printedMonth = base.getDate() <= statement ? 0 : 1;
+  const dueMonth = due > statement ? 0 : 1;
+  const target = new Date(base.getFullYear(), base.getMonth() + printedMonth + dueMonth, 1, 12, 0, 0, 0);
+  target.setDate(due);
+  return target.toISOString();
+}
+
+// Backfill hanya menggeser due_date; nominal + payment tidak disentuh.
+export function backfillInstallmentDueDates(installments, entries, cards) {
+  const cardsById = new Map(cards.map((card) => [card.id, card]));
+  const installmentsById = new Map(installments.map((item) => [item.id, item]));
+  const updates = [];
+
+  for (const entry of entries) {
+    const installment = installmentsById.get(entry.installment_id);
+    const card = installment ? cardsById.get(installment.credit_card_id) : null;
+    if (!installment?.start_date || !card?.statement_day || !card?.due_day) continue;
+    const sequence = Number(entry.sequence || 1);
+    if (!Number.isInteger(sequence) || sequence < 1) continue;
+    const firstDue = firstInstallmentDueDate(installment.start_date, card.statement_day, card.due_day);
+    const dueDate = addMonthsClamped(firstDue, sequence - 1);
+    const oldTime = new Date(entry.due_date).getTime();
+    const newTime = new Date(dueDate).getTime();
+    if (oldTime === newTime) continue;
+    updates.push({ ...entry, due_date: dueDate });
+  }
+  return updates;
+}
+
 // Jadwal angsuran memakai total pembayaran (pokok + fee) dan sisanya menjadi
 // angsuran terakhir. Sisa pembulatan selalu ditangkap oleh angsuran final.
 // Bunga cicilan berbasis persen dari total belanja (pokok).
@@ -329,7 +375,9 @@ export function computeFeeRateBps(principal, feeAmount) {
   return roundDiv(biaya * FEE_RATE_SCALE, pokok);
 }
 
-export function buildInstallmentSchedule({ principal, tenor, monthly, startDate, fee = 0n }) {
+export function buildInstallmentSchedule({
+  principal, tenor, monthly, startDate, fee = 0n, statementDay = null, dueDay = null
+}) {
   const pokok = big(principal);
   const angsuran = big(monthly);
   const biaya = big(fee);
@@ -340,6 +388,7 @@ export function buildInstallmentSchedule({ principal, tenor, monthly, startDate,
   if (biaya < 0n) throw new Error('Bunga/admin tidak boleh negatif.');
 
   const total = pokok + biaya;
+  const scheduleStart = firstInstallmentDueDate(startDate, statementDay, dueDay);
   const finalAmount = total - angsuran * BigInt(bulan - 1);
   if (finalAmount <= 0n) throw new Error('Angsuran terakhir harus lebih dari 0.');
 
@@ -361,7 +410,7 @@ export function buildInstallmentSchedule({ principal, tenor, monthly, startDate,
 
     entries.push({
       sequence,
-      due_date: addMonthsClamped(startDate, sequence - 1),
+      due_date: addMonthsClamped(scheduleStart, sequence - 1),
       amount,
       principal_amount: principalAmount
     });

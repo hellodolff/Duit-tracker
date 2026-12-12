@@ -1474,7 +1474,8 @@ export function openInstallmentForm(cardId, installmentId = null, sourceTxId = n
           const bps = parsePercentBps(feeRateInput.value) ?? 0n;
           const fee = feeFromRateBps(principal, bps);
           const schedule = buildInstallmentSchedule({
-            principal, tenor, monthly, startDate: isoFromDate(startInput.value), fee
+            principal, tenor, monthly, startDate: isoFromDate(startInput.value), fee,
+            statementDay: card.statement_day, dueDay: card.due_day
           });
           const first = schedule.entries[0];
           const last = schedule.entries[schedule.entries.length - 1];
@@ -1561,7 +1562,8 @@ export function openInstallmentForm(cardId, installmentId = null, sourceTxId = n
         if (feeRateBps === null) throw new Error('Bunga/admin (%) tidak valid. Maksimal 100%.');
         const fee = feeFromRateBps(principal, feeRateBps);
         const schedule = buildInstallmentSchedule({
-          principal, tenor, monthly, startDate: isoFromDate(startRaw), fee
+          principal, tenor, monthly, startDate: isoFromDate(startRaw), fee,
+          statementDay: card.statement_day, dueDay: card.due_day
         });
 
         const bill = cardBalances(S().creditCards, S().transactions).get(card.id) || 0n;

@@ -1,4 +1,5 @@
 import { db } from './db.js';
+import { backfillInstallmentDueDates } from './finance.js';
 import { auth } from './auth.js';
 import { AUTH_ENABLED, MODE, APP_NAME } from './config.js';
 import { appCtx, destroyCharts, refreshAfterRender } from './ui.js';
@@ -46,6 +47,15 @@ async function loadData() {
     safe(db.getAll('savings_goals')), safe(db.getAll('goal_allocations')), safe(db.getAll('credit_cards')),
     safe(db.getAll('card_installments')), safe(db.getAll('card_installment_entries'))
   ]);
+
+  const scheduleUpdates = backfillInstallmentDueDates(cardInstallments, cardInstallmentEntries, creditCards);
+  let scheduledEntries = cardInstallmentEntries;
+  if (scheduleUpdates.length) {
+    const updatesById = new Map(scheduleUpdates.map((entry) => [entry.id, entry]));
+    scheduledEntries = cardInstallmentEntries.map((entry) => updatesById.get(entry.id) || entry);
+    await db.commit({ puts: { card_installment_entries: scheduleUpdates } });
+  }
+
   Object.assign(state, {
     pockets: pockets.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
     transactions, categories, debts, receivables, debtPayments, receivablePayments,
@@ -54,7 +64,7 @@ async function loadData() {
     goalAllocations,
     creditCards: creditCards.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
     cardInstallments: cardInstallments.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
-    cardInstallmentEntries: cardInstallmentEntries.sort((a, b) => {
+    cardInstallmentEntries: scheduledEntries.sort((a, b) => {
       const due = String(a.due_date || '').localeCompare(String(b.due_date || ''));
       return due || Number(a.sequence || 0) - Number(b.sequence || 0);
     })
