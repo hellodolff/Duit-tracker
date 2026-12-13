@@ -7,7 +7,7 @@ import {
   totalAllocated, goalPct, goalMonthlySuggestion, cardBalances, cardAvailableLimit,
   cardBillSummary, totalCardBills, projectedCardBalances, installmentSummary,
   installmentDueTotal, installmentRemainingTotal, installmentState, buildInstallmentSchedule,
-  firstInstallmentDueDate, backfillInstallmentDueDates,
+  firstInstallmentDueDate, backfillInstallmentDueDates, statementCycle, cardStatementSummary,
   parsePercentBps, formatPercentBps, feeFromRateBps, computeFeeRateBps
 } from '../js/finance.js';
 import { UNITS_SCALE } from '../js/config.js';
@@ -417,4 +417,73 @@ test('penyesuaian keluar tidak boleh membuat saldo minus (kecuali diizinkan)', (
     id: 't2', type: 'adjustment_out', amount: 150000n, pocket_id: 'cash'
   }, { allowNegative: true });
   assert.equal(allowed.get('cash'), -50000n);
+});
+test("siklus kartu: cetak tgl 4, periode 4 s/d 3, jatuh tempo 19", () => {
+  const cycle = statementCycle(new Date("2026-12-13T12:00:00Z"), 4, 19);
+  assert.equal(cycle.close, "2026-12-04");
+  assert.equal(cycle.periodStart, "2026-11-04");
+  assert.equal(cycle.periodEnd, "2026-12-03");
+  assert.equal(cycle.dueDate, "2026-12-19");
+  assert.equal(cycle.nextClose, "2027-01-04");
+  assert.equal(statementCycle(new Date("2026-12-04T12:00:00Z"), 4, 19).close, "2026-12-04");
+  assert.equal(statementCycle(new Date("2026-12-03T12:00:00Z"), 4, 19).close, "2026-11-04");
+  const late = statementCycle(new Date("2026-12-13T12:00:00Z"), 28, 20);
+  assert.equal(late.close, "2026-11-28");
+  assert.equal(late.dueDate, "2026-12-20");
+  const clamp = statementCycle(new Date("2027-03-05T12:00:00Z"), 28, 19);
+  assert.equal(clamp.close, "2027-02-28");
+  assert.equal(clamp.periodStart, "2027-01-28");
+  assert.equal(clamp.periodEnd, "2027-02-27");
+  assert.equal(statementCycle(new Date("2026-12-13T12:00:00Z"), null, 19), null);
+  assert.equal(statementCycle(new Date("2026-12-13T12:00:00Z"), 29, 19), null);
+});
+
+test("tagihan kartu per siklus: belanja tgl 4 belum ditagih, pembayaran kurangi tagihan cetak", () => {
+  const card = { id: "cc1", name: "BCA", limit_amount: 10000000n, statement_day: 4, due_day: 19 };
+  const rows = [
+    { id: "c1", type: "card_charge", amount: 300000n, credit_card_id: "cc1", date: "2026-12-03T12:00:00Z" },
+    { id: "c2", type: "card_charge", amount: 200000n, credit_card_id: "cc1", date: "2026-12-04T12:00:00Z" },
+    { id: "c3", type: "card_refund", amount: 50000n, credit_card_id: "cc1", date: "2026-12-05T12:00:00Z" },
+    { id: "p1", type: "card_payment", amount: 100000n, credit_card_id: "cc1", pocket_id: "cash", date: "2026-12-19T12:00:00Z" }
+  ];
+  const s = cardStatementSummary(card, rows, { asOf: new Date("2026-12-20T12:00:00Z") });
+  assert.equal(s.cycle.close, "2026-12-04");
+  assert.equal(s.printed, 300000n);
+  assert.equal(s.unbilled, 150000n);
+  assert.equal(s.paidAfterClose, 100000n);
+  assert.equal(s.remainingPrinted, 200000n);
+  assert.equal(s.regular, 350000n);
+  assert.equal(s.billDue, 200000n);
+  assert.equal(s.total, 350000n);
+
+  const installments = [{ id: "i1", credit_card_id: "cc1", status: "active", tenor: 2, total_amount: 200n, principal_amount: 200n }];
+  const entries = [
+    { id: "e1", installment_id: "i1", sequence: 1, due_date: "2026-12-19T12:00:00Z", amount: 100n, principal_amount: 100n },
+    { id: "e2", installment_id: "i1", sequence: 2, due_date: "2027-01-19T12:00:00Z", amount: 100n, principal_amount: 100n }
+  ];
+  const withInstallment = cardStatementSummary(card, rows, {
+    asOf: new Date("2026-12-20T12:00:00Z"), installments, entries
+  });
+  assert.equal(withInstallment.due, 100n);
+  assert.equal(withInstallment.billDue, 200100n);
+  assert.equal(withInstallment.total, 350200n);
+});
+
+test("tagihan kartu: bayar lebih tidak minus, siklus kosong pakai total", () => {
+  const card = { id: "cc1", name: "BCA", limit_amount: 1000000n, statement_day: 4, due_day: 19 };
+  const over = cardStatementSummary(card, [
+    { id: "c1", type: "card_charge", amount: 100000n, credit_card_id: "cc1", date: "2026-12-03T12:00:00Z" },
+    { id: "p1", type: "card_payment", amount: 150000n, credit_card_id: "cc1", pocket_id: "cash", date: "2026-12-10T12:00:00Z" }
+  ], { asOf: new Date("2026-12-13T12:00:00Z") });
+  assert.equal(over.remainingPrinted, 0n);
+  assert.equal(over.billDue, 0n);
+  assert.equal(over.regular, 0n);
+
+  const plainCard = { id: "cc1", name: "BCA", limit_amount: 1000000n };
+  const plain = cardStatementSummary(plainCard, [
+    { id: "c1", type: "card_charge", amount: 75000n, credit_card_id: "cc1", date: "2026-12-03T12:00:00Z" }
+  ], { asOf: new Date("2026-12-13T12:00:00Z") });
+  assert.equal(plain.cycle, null);
+  assert.equal(plain.printed, 75000n);
+  assert.equal(plain.billDue, 75000n);
 });

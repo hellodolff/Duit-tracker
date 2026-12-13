@@ -11,7 +11,7 @@ import {
 import {
   projectedBalances, debtRemaining, receivableRemaining, computePocketBalances,
   availableBalances, allocatedByWallet, goalBalances, goalPct, goalMonthlySuggestion,
-  cardBalances, cardAvailableLimit, cardBillSummary, installmentSummary,
+  cardBalances, cardAvailableLimit, cardStatementSummary, installmentSummary,
   buildInstallmentSchedule, parsePercentBps, formatPercentBps, feeFromRateBps, computeFeeRateBps
 } from './finance.js';
 
@@ -1288,15 +1288,18 @@ export function openCardPaymentForm(cardId, txId = null) {
   const tx = txId ? S().transactions.find((t) => t.id === txId) : null;
   const card = S().creditCards.find((c) => c.id === (tx?.credit_card_id || cardId));
   if (!card) return;
-  const bill = tx
-    ? (cardBalances(S().creditCards, S().transactions.filter((t) => t.id !== tx.id)).get(card.id) || 0n)
-    : (cardBalances(S().creditCards, S().transactions).get(card.id) || 0n);
-  if (bill <= 0n && !tx) {
+  const summary = cardStatementSummary(card, S().transactions.filter((t) => t.id !== tx?.id), {
+    installments: S().cardInstallments, entries: S().cardInstallmentEntries
+  });
+  const bill = summary.billDue;
+  const maxBill = summary.regular + summary.due;
+  if (maxBill <= 0n && !tx) {
     toast('Belum ada tagihan kartu yang perlu dibayar.', 'error');
     return;
   }
+  const dueText = summary.cycle ? `Tagihan cetak ${formatDate(summary.cycle.close)}` : 'Tagihan';
   const html = `
-    ${sheetHead('Bayar tagihan kartu', `Tagihan reguler ${escapeHtml(card.name)} saat ini ${formatIDR(bill)}.`)}
+    ${sheetHead('Bayar tagihan kartu', `${dueText} ${escapeHtml(card.name)} ${formatIDR(bill)}. Belum ditagih ${formatIDR(summary.unbilled)}.`)}
     <form>
       ${field('Nominal (Rp)', moneyInput(tx?.amount || ''))}
       ${field('Dari wallet', pocketOptions(tx?.pocket_id || S().pockets[0]?.id))}
@@ -1318,7 +1321,7 @@ export function openCardPaymentForm(cardId, txId = null) {
         if (amount <= 0n) throw new Error('Nominal harus lebih dari 0.');
         if (!pocketId) throw new Error('Pilih wallet sumber.');
         if (!dateRaw) throw new Error('Tanggal wajib diisi.');
-        if (amount > bill) throw new Error(`Nominal melebihi tagihan (${formatIDR(bill)}).`);
+        if (amount > maxBill) throw new Error(`Nominal melebihi total tagihan (${formatIDR(maxBill)}).`);
         const row = {
           id: tx?.id || newId(), user_id: user().id, type: 'card_payment', amount,
           category_id: null, pocket_id: pocketId, to_pocket_id: null, credit_card_id: card.id,
@@ -1341,6 +1344,9 @@ export function openInstallmentList(cardId) {
   if (!card) return;
   const summary = installmentSummaryState();
   const rollup = summary.byCard.get(card.id) || { due: 0n, remaining: 0n, remainingPrincipal: 0n, activeCount: 0 };
+  const cardSummary = cardStatementSummary(card, S().transactions, {
+    installments: S().cardInstallments, entries: S().cardInstallmentEntries
+  });
   const items = S().cardInstallments
     .filter((item) => item.credit_card_id === card.id)
     .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
@@ -1367,7 +1373,7 @@ export function openInstallmentList(cardId) {
       <div class="stat-card"><div class="stat-label">${icon('calendar-clock')} Cicilan aktif</div><div class="stat-value">${rollup.activeCount}</div></div>
       <div class="stat-card"><div class="stat-label">${icon('receipt')} Jatuh tempo</div><div class="stat-value">${formatIDR(rollup.due)}</div></div>
       <div class="stat-card"><div class="stat-label">${icon('wallet-cards')} Sisa cicilan</div><div class="stat-value">${formatIDR(rollup.remaining)}</div></div>
-      <div class="stat-card"><div class="stat-label">${icon('circle-check-big')} Limit tersedia</div><div class="stat-value">${formatIDR(cardAvailableLimit(card, cardBillSummary(card, S().transactions, rollup).regularPositive, rollup.remainingPrincipal))}</div></div>
+      <div class="stat-card"><div class="stat-label">${icon('circle-check-big')} Limit tersedia</div><div class="stat-value">${formatIDR(cardAvailableLimit(card, cardSummary.regularPositive, rollup.remainingPrincipal))}</div></div>
     </div>
     <div class="form-actions">
       <button class="btn btn-primary" data-action="new-installment" data-id="${card.id}">${icon('plus')} Cicilan baru</button>
@@ -1853,16 +1859,25 @@ export function openInstallmentPaymentForm(entryId, txId = null) {
 export function openCardDetail(cardId) {
   const card = S().creditCards.find((c) => c.id === cardId);
   if (!card) return;
-  const balances = cardBalances(S().creditCards, S().transactions);
-  const bill = balances.get(card.id) || 0n;
   const summary = installmentSummaryState();
   const rollup = summary.byCard.get(card.id) || {
     due: 0n, remaining: 0n, remainingPrincipal: 0n, activeCount: 0, nextDueDate: null
   };
-  const cardSummary = cardBillSummary(card, S().transactions, rollup);
+  const cardSummary = cardStatementSummary(card, S().transactions, {
+    installments: S().cardInstallments, entries: S().cardInstallmentEntries
+  });
   const limit = BigInt(card.limit_amount || 0);
   const available = cardAvailableLimit(card, cardSummary.regularPositive, cardSummary.remainingPrincipal);
   const pct = limit > 0n ? Math.min(100, Number((cardSummary.usedLimit * 100n) / limit)) : 0;
+  const cycle = cardSummary.cycle;
+  const printedStatus = cardSummary.printed === 0n
+    ? 'Tidak ada tagihan tercetak'
+    : cardSummary.remainingPrinted === 0n
+      ? 'Lunas'
+      : `Sisa ${formatIDR(cardSummary.remainingPrinted)}`;
+  const periodText = cycle
+    ? `${formatDate(cycle.periodStart)} – ${formatDate(cycle.periodEnd)}`
+    : 'Siklus cetak belum diatur';
   const rows = S().transactions
     .filter((t) => t.credit_card_id === card.id)
     .sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -1871,12 +1886,14 @@ export function openCardDetail(cardId) {
   const html = `
     ${sheetHead(card.name, card.issuer ? `${escapeHtml(card.issuer)}${card.last4 ? ` ···· ${escapeHtml(card.last4)}` : ''}` : 'Detail kartu kredit')}
     <div class="card card-pad center" style="margin-bottom:16px">
-      <div class="row-sub">Tagihan reguler</div>
-      <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(cardSummary.regularPositive)}</div>
+      <div class="row-sub">${cycle ? `Tagihan cetak ${formatDate(cycle.close)}` : 'Tagihan reguler'}</div>
+      <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(cardSummary.printed)}</div>
+      <div class="row-sub" style="margin-top:4px">${printedStatus}${cycle ? ` · jatuh tempo ${formatDate(cycle.dueDate)}` : ''}</div>
       <div class="progress"><span style="width:${pct}%;background:${escapeHtml(card.color)}"></span></div>
       <div class="progress-label"><span>Limit terpakai ${formatIDR(cardSummary.usedLimit)}</span><span>${pct}% dari ${formatIDR(limit)}</span></div>
     </div>
     <div class="stat-grid">
+      <div class="stat-card"><div class="stat-label">${icon('calendar-clock')} Belum ditagih</div><div class="stat-value">${formatIDR(cardSummary.unbilled)}</div></div>
       <div class="stat-card"><div class="stat-label">${icon('receipt')} Cicilan jatuh tempo</div><div class="stat-value">${formatIDR(cardSummary.due)}</div></div>
       <div class="stat-card"><div class="stat-label">${icon('calendar-clock')} Sisa cicilan</div><div class="stat-value">${formatIDR(cardSummary.remaining)}</div></div>
       <div class="stat-card"><div class="stat-label">${icon('wallet-cards')} Limit tersedia</div><div class="stat-value">${formatIDR(available)}</div></div>
@@ -1885,7 +1902,9 @@ export function openCardDetail(cardId) {
     <div class="card">
       <div class="list-row"><div class="row-main"><div class="row-sub">Tanggal cetak tagihan</div><div class="row-title">${card.statement_day ? `Tanggal ${card.statement_day}` : 'Belum diatur'}</div></div></div>
       <div class="list-row"><div class="row-main"><div class="row-sub">Jatuh tempo</div><div class="row-title">${card.due_day ? `Tanggal ${card.due_day}` : 'Belum diatur'}</div></div></div>
-      <div class="list-row"><div class="row-main"><div class="row-sub">Total kewajiban kartu</div><div class="row-title tabular">${formatIDR(cardSummary.regularPositive + cardSummary.due)}</div></div></div>
+      <div class="list-row"><div class="row-main"><div class="row-sub">Periode tagihan</div><div class="row-title">${periodText}</div></div></div>
+      <div class="list-row"><div class="row-main"><div class="row-sub">Harus dibayar</div><div class="row-title tabular">${formatIDR(cardSummary.billDue)}</div></div></div>
+      <div class="list-row"><div class="row-main"><div class="row-sub">Total terutang</div><div class="row-title tabular">${formatIDR(cardSummary.total)}</div></div></div>
     </div>
     <div class="form-actions">
       <button class="btn btn-primary" data-action="card-charge" data-id="${card.id}">${icon('credit-card')} Belanja</button>

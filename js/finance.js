@@ -1,5 +1,5 @@
 import { UNITS_SCALE } from './config.js';
-import { roundDiv, dateKey } from './utils.js';
+import { roundDiv, dateKey, isoDate } from './utils.js';
 
 const big = (v) => BigInt(v ?? 0);
 
@@ -137,6 +137,42 @@ export function totalCardBills(balances) {
   return [...balances.values()].reduce((sum, value) => sum + (big(value) > 0n ? big(value) : 0n), 0n);
 }
 
+const cardDelta = (tx) => {
+  if (tx.type === 'card_charge') return big(tx.amount);
+  if (tx.type === 'card_refund' || tx.type === 'card_payment') return -big(tx.amount);
+  return 0n;
+};
+
+function dayInMonth(year, month, day) {
+  const last = new Date(year, month + 1, 0).getDate();
+  return new Date(year, month, Math.min(day, last), 12, 0, 0, 0);
+}
+
+// Siklus kartu: cetak tgl `statementDay`, periode dari cetak bulan lalu sampai
+// sehari sebelum cetak, jatuh tempo `dueDay` setelah cetak. Null bila belum diatur.
+export function statementCycle(asOf = new Date(), statementDay, dueDay) {
+  const statement = Number(statementDay);
+  const due = Number(dueDay);
+  if (!statementDay || !dueDay || !Number.isInteger(statement) || !Number.isInteger(due)
+    || statement < 1 || statement > 28 || due < 1 || due > 28) return null;
+  const today = asOf instanceof Date ? asOf : new Date(asOf);
+  let close = dayInMonth(today.getFullYear(), today.getMonth(), statement);
+  if (close.getTime() > today.getTime()) {
+    close = dayInMonth(today.getFullYear(), today.getMonth() - 1, statement);
+  }
+  const start = dayInMonth(close.getFullYear(), close.getMonth() - 1, statement);
+  const end = dayInMonth(close.getFullYear(), close.getMonth(), statement - 1);
+  let dueDate = dayInMonth(close.getFullYear(), close.getMonth(), due);
+  if (due <= statement) dueDate = dayInMonth(close.getFullYear(), close.getMonth() + 1, due);
+  return {
+    close: isoDate(close),
+    periodStart: isoDate(start),
+    periodEnd: isoDate(end),
+    dueDate: isoDate(dueDate),
+    nextClose: isoDate(dayInMonth(close.getFullYear(), close.getMonth() + 1, statement))
+  };
+}
+
 // Pembayaran cicilan tidak mengubah tagihan reguler. Status lunas dihitung dari
 // transaksi `card_installment_payment` yang menunjuk ke id jadwal angsuran.
 export function installmentPaymentsByEntry(transactions) {
@@ -271,6 +307,68 @@ export function cardBillSummary(card, transactions, cardInstallment = null) {
     total: regularPositive + due,
     outstanding: regularPositive + remaining,
     usedLimit: regularPositive + remainingPrincipal
+  };
+}
+
+// Tagihan per siklus cetak. `printed` = saldo sebelum tanggal cetak, `unbilled` =
+// belanja setelah cetak, `billDue` = yang sudah tercetak + cicilan jatuh tempo.
+export function cardStatementSummary(card, transactions, {
+  installments = [], entries = [], asOf = new Date()
+} = {}) {
+  const regular = cardBalances([card], transactions).get(card.id) || 0n;
+  const regularPositive = regular > 0n ? regular : 0n;
+  const cycle = statementCycle(asOf, card?.statement_day, card?.due_day);
+  const dueAsOf = cycle ? new Date(`${cycle.dueDate}T23:59:59`) : asOf;
+  const rollup = installmentSummary(
+    installments.filter((item) => item.credit_card_id === card.id), entries, transactions, dueAsOf
+  ).byCard.get(card.id) || null;
+  const due = big(rollup?.due || 0n);
+  const remaining = big(rollup?.remaining || 0n);
+  const remainingPrincipal = big(rollup?.remainingPrincipal || 0n);
+  const base = {
+    cycle,
+    due,
+    remaining,
+    remainingPrincipal,
+    regular: regularPositive,
+    regularPositive,
+    total: regularPositive + remaining,
+    outstanding: regularPositive + remaining,
+    usedLimit: regularPositive + remainingPrincipal
+  };
+
+  if (!cycle) {
+    return { ...base, printed: regularPositive, unbilled: 0n, paidAfterClose: 0n,
+      remainingPrinted: regularPositive, billDue: regularPositive + due };
+  }
+
+  let rawPrinted = 0n;
+  let unbilled = 0n;
+  let paidAfterClose = 0n;
+  for (const tx of transactions) {
+    if (tx.credit_card_id !== card.id || !tx.date) continue;
+    if (dateKey(tx.date) < cycle.close) {
+      rawPrinted += cardDelta(tx);
+    } else if (tx.type === 'card_charge') {
+      unbilled += big(tx.amount);
+    } else if (tx.type === 'card_refund') {
+      unbilled -= big(tx.amount);
+    } else if (tx.type === 'card_payment') {
+      paidAfterClose += big(tx.amount);
+    }
+  }
+  const printed = rawPrinted > 0n ? rawPrinted : 0n;
+  const paidToPrinted = paidAfterClose < printed ? paidAfterClose : printed;
+  const paidToUnbilled = paidAfterClose - paidToPrinted;
+  const remainingPrinted = printed - paidToPrinted;
+  const unbilledLeft = unbilled > paidToUnbilled ? unbilled - paidToUnbilled : 0n;
+  return {
+    ...base,
+    printed,
+    unbilled: unbilledLeft,
+    paidAfterClose,
+    remainingPrinted,
+    billDue: remainingPrinted + due
   };
 }
 

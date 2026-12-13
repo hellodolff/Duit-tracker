@@ -7,7 +7,7 @@ import {
 import {
   computePocketBalances, totalCash, cashFlow, breakdown, chartSeries, balanceSeries,
   replayInvestments, investmentMetrics, netWorth, debtRemaining, receivableRemaining,
-  goalBalances, goalPct, cardBalances, cardAvailableLimit, cardBillSummary, totalCardBills,
+  goalBalances, goalPct, cardBalances, cardAvailableLimit, cardStatementSummary, totalCardBills,
   installmentSummary, installmentRemainingTotal
 } from '../finance.js';
 import { transactionRow, openPocketDetail, openGoalDetail, openCardDetail, openTransactionDetail } from '../forms.js';
@@ -61,11 +61,11 @@ export function renderHome() {
 
 function summaryHtml(cash, current, previous, pockets, balances, goals, recent) {
   const cards = cardBalances(S().creditCards, S().transactions);
-  const installmentData = installmentSummary(S().cardInstallments, S().cardInstallmentEntries, S().transactions);
   const cardBillTotal = S().creditCards.reduce((sum, card) => {
-    const rollup = installmentData.byCard.get(card.id) || null;
-    const s = cardBillSummary(card, S().transactions, rollup);
-    return sum + s.regularPositive + s.due;
+    const s = cardStatementSummary(card, S().transactions, {
+      installments: S().cardInstallments, entries: S().cardInstallmentEntries
+    });
+    return sum + s.billDue;
   }, 0n);
   return `
     <div class="home-summary">
@@ -107,10 +107,10 @@ function summaryHtml(cash, current, previous, pockets, balances, goals, recent) 
     ${S().creditCards.length ? `
       ${sectionHead('Kartu kredit', `<a class="section-link" href="#pockets" data-money-tab="cards">Kelola ${icon('chevron-right')}</a>`)}
       <div class="card">${S().creditCards.map((card) => {
-        const installment = installmentSummary(S().cardInstallments, S().cardInstallmentEntries, S().transactions);
-        const rollup = installment.byCard.get(card.id) || null;
-        const cardSummary = cardBillSummary(card, S().transactions, rollup);
-        const bill = cardSummary.regularPositive + cardSummary.due;
+        const cardSummary = cardStatementSummary(card, S().transactions, {
+          installments: S().cardInstallments, entries: S().cardInstallmentEntries
+        });
+        const bill = cardSummary.billDue;
         const available = cardAvailableLimit(card, cardSummary.regularPositive, cardSummary.remainingPrincipal);
         return `<div class="list-row clickable" data-card-id="${card.id}" role="button" tabindex="0">
           <div class="icon-box" style="background:${escapeHtml(card.color)}1A;color:${escapeHtml(card.color)}">${icon(card.icon || 'credit-card')}</div>

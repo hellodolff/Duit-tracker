@@ -2,8 +2,8 @@ import { appCtx, header, sectionHead, emptyState, iconBox } from '../ui.js';
 import {
   computePocketBalances, totalCash, allocatedByWallet, availableBalances,
   goalBalances, totalGoalTarget, goalPct, goalMonthlySuggestion,
-  cardBalances, cardAvailableLimit, cardBillSummary,
-  installmentSummary, installmentDueTotal, installmentRemainingTotal
+  cardBalances, cardAvailableLimit, cardStatementSummary,
+  installmentSummary, installmentRemainingTotal
 } from '../finance.js';
 import { formatIDR, formatDate, escapeHtml, icon } from '../utils.js';
 import { openPocketDetail, openGoalDetail, openCardDetail } from '../forms.js';
@@ -18,13 +18,17 @@ function moneySnapshot() {
   const cardSummaries = new Map(
     S().creditCards.map((card) => [
       card.id,
-      cardBillSummary(card, S().transactions, installment.byCard.get(card.id) || null)
+      cardStatementSummary(card, S().transactions, {
+        installments: S().cardInstallments, entries: S().cardInstallmentEntries
+      })
     ])
   );
-  const regularCardBills = [...cards.values()].reduce(
-    (sum, value) => sum + (value > 0n ? value : 0n), 0n
+  const regularCardBills = [...cardSummaries.values()].reduce(
+    (sum, value) => sum + value.billDue, 0n
   );
-  const installmentDue = installmentDueTotal(installment);
+  const installmentDue = [...cardSummaries.values()].reduce(
+    (sum, value) => sum + value.due, 0n
+  );
   const installmentRemaining = installmentRemainingTotal(installment);
   const cardLimits = S().creditCards.reduce((sum, card) => {
     const summary = cardSummaries.get(card.id);
@@ -44,7 +48,7 @@ function moneySnapshot() {
     installmentDue,
     installmentRemaining,
     cardBills: regularCardBills,
-    cardTotalBills: regularCardBills + installmentDue,
+    cardTotalBills: regularCardBills,
     cardSummaries,
     cardLimits
   };
@@ -129,8 +133,8 @@ function goalHtml(snapshot) {
 function cardHtml(snapshot) {
   const tiles = S().creditCards.map((card) => {
     const summary = snapshot.cardSummaries.get(card.id)
-      || cardBillSummary(card, S().transactions, null);
-    const bill = summary.regularPositive + summary.due;
+      || cardStatementSummary(card, S().transactions);
+    const bill = summary.billDue;
     const available = cardAvailableLimit(card, summary.regularPositive, summary.remainingPrincipal);
     const limit = BigInt(card.limit_amount || 0);
     const pct = limit > 0n ? Math.min(100, Number((summary.usedLimit * 100n) / limit)) : 0;
