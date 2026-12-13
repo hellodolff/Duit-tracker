@@ -388,7 +388,8 @@ textarea.input { min-height: 80px; resize: vertical; }
   html { overflow-y: auto; }
   body {
     height: auto; min-height: 100dvh;
-    overflow-y: auto; overflow-x: hidden;
+    overflow-x: clip; overflow-y: visible;
+    overscroll-behavior-y: auto;
     padding: 28px 24px;
     background: #141922;
   }
