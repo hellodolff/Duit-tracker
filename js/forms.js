@@ -1301,7 +1301,7 @@ export function openCardPaymentForm(cardId, txId = null) {
   const html = `
     ${sheetHead('Bayar tagihan kartu', `${dueText} ${escapeHtml(card.name)} ${formatIDR(bill)}. Belum ditagih ${formatIDR(summary.unbilled)}.`)}
     <form>
-      ${field('Nominal (Rp)', moneyInput(tx?.amount || ''))}
+      ${field('Nominal (Rp)', moneyInput(tx ? tx.amount : bill))}
       ${field('Dari wallet', pocketOptions(tx?.pocket_id || S().pockets[0]?.id))}
       ${field('Tanggal', `<input class="input" type="date" name="date" value="${dateValue(tx?.date)}" required>`)}
       ${field('Catatan', `<input class="input" name="note" maxlength="80" value="${escapeHtml(tx?.note || '')}" placeholder="Opsional">`)}
