@@ -487,3 +487,8 @@ test("tagihan kartu: bayar lebih tidak minus, siklus kosong pakai total", () => 
   assert.equal(plain.printed, 75000n);
   assert.equal(plain.billDue, 75000n);
 });
+test("siklus kartu: tanggal cetak hari ini tetap dihitung bulan ini", () => {
+  assert.equal(statementCycle(new Date("2026-12-04T01:00:00Z"), 4, 19).close, "2026-12-04");
+  assert.equal(statementCycle(new Date("2026-12-03T20:00:00Z"), 4, 19).close, "2026-12-04");
+  assert.equal(statementCycle(new Date("2026-12-04T23:00:00Z"), 4, 19).close, "2026-12-04");
+});

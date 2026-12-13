@@ -24,7 +24,7 @@ function moneySnapshot() {
     ])
   );
   const regularCardBills = [...cardSummaries.values()].reduce(
-    (sum, value) => sum + value.billDue, 0n
+    (sum, value) => sum + value.regular + value.due, 0n
   );
   const installmentDue = [...cardSummaries.values()].reduce(
     (sum, value) => sum + value.due, 0n
@@ -134,7 +134,7 @@ function cardHtml(snapshot) {
   const tiles = S().creditCards.map((card) => {
     const summary = snapshot.cardSummaries.get(card.id)
       || cardStatementSummary(card, S().transactions);
-    const bill = summary.billDue;
+    const bill = summary.regular + summary.due;
     const available = cardAvailableLimit(card, summary.regularPositive, summary.remainingPrincipal);
     const limit = BigInt(card.limit_amount || 0);
     const pct = limit > 0n ? Math.min(100, Number((summary.usedLimit * 100n) / limit)) : 0;

@@ -65,7 +65,7 @@ function summaryHtml(cash, current, previous, pockets, balances, goals, recent) 
     const s = cardStatementSummary(card, S().transactions, {
       installments: S().cardInstallments, entries: S().cardInstallmentEntries
     });
-    return sum + s.billDue;
+    return sum + s.regular + s.due;
   }, 0n);
   return `
     <div class="home-summary">
@@ -110,7 +110,7 @@ function summaryHtml(cash, current, previous, pockets, balances, goals, recent) 
         const cardSummary = cardStatementSummary(card, S().transactions, {
           installments: S().cardInstallments, entries: S().cardInstallmentEntries
         });
-        const bill = cardSummary.billDue;
+        const bill = cardSummary.regular + cardSummary.due;
         const available = cardAvailableLimit(card, cardSummary.regularPositive, cardSummary.remainingPrincipal);
         return `<div class="list-row clickable" data-card-id="${card.id}" role="button" tabindex="0">
           <div class="icon-box" style="background:${escapeHtml(card.color)}1A;color:${escapeHtml(card.color)}">${icon(card.icon || 'credit-card')}</div>

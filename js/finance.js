@@ -157,7 +157,7 @@ export function statementCycle(asOf = new Date(), statementDay, dueDay) {
     || statement < 1 || statement > 28 || due < 1 || due > 28) return null;
   const today = asOf instanceof Date ? asOf : new Date(asOf);
   let close = dayInMonth(today.getFullYear(), today.getMonth(), statement);
-  if (close.getTime() > today.getTime()) {
+  if (isoDate(close) > isoDate(today)) {
     close = dayInMonth(today.getFullYear(), today.getMonth() - 1, statement);
   }
   const start = dayInMonth(close.getFullYear(), close.getMonth() - 1, statement);

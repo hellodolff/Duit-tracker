@@ -1291,15 +1291,16 @@ export function openCardPaymentForm(cardId, txId = null) {
   const summary = cardStatementSummary(card, S().transactions.filter((t) => t.id !== tx?.id), {
     installments: S().cardInstallments, entries: S().cardInstallmentEntries
   });
-  const bill = summary.billDue;
-  const maxBill = summary.regular + summary.due;
-  if (maxBill <= 0n && !tx) {
+  const bill = summary.regular + summary.due;
+  if (bill <= 0n && !tx) {
     toast('Belum ada tagihan kartu yang perlu dibayar.', 'error');
     return;
   }
-  const dueText = summary.cycle ? `Tagihan cetak ${formatDate(summary.cycle.close)}` : 'Tagihan';
+  const dueText = summary.cycle
+    ? `Tercetak ${formatIDR(summary.remainingPrinted)} · JT ${formatDate(summary.cycle.dueDate)}.`
+    : '';
   const html = `
-    ${sheetHead('Bayar tagihan kartu', `${dueText} ${escapeHtml(card.name)} ${formatIDR(bill)}. Belum ditagih ${formatIDR(summary.unbilled)}.`)}
+    ${sheetHead('Bayar tagihan kartu', `Tagihan berjalan ${escapeHtml(card.name)} ${formatIDR(bill)}. ${dueText}`)}
     <form>
       ${field('Nominal (Rp)', moneyInput(tx ? tx.amount : bill))}
       ${field('Dari wallet', pocketOptions(tx?.pocket_id || S().pockets[0]?.id))}
@@ -1321,7 +1322,7 @@ export function openCardPaymentForm(cardId, txId = null) {
         if (amount <= 0n) throw new Error('Nominal harus lebih dari 0.');
         if (!pocketId) throw new Error('Pilih wallet sumber.');
         if (!dateRaw) throw new Error('Tanggal wajib diisi.');
-        if (amount > maxBill) throw new Error(`Nominal melebihi total tagihan (${formatIDR(maxBill)}).`);
+        if (amount > bill) throw new Error(`Nominal melebihi total tagihan (${formatIDR(bill)}).`);
         const row = {
           id: tx?.id || newId(), user_id: user().id, type: 'card_payment', amount,
           category_id: null, pocket_id: pocketId, to_pocket_id: null, credit_card_id: card.id,
@@ -1870,11 +1871,13 @@ export function openCardDetail(cardId) {
   const available = cardAvailableLimit(card, cardSummary.regularPositive, cardSummary.remainingPrincipal);
   const pct = limit > 0n ? Math.min(100, Number((cardSummary.usedLimit * 100n) / limit)) : 0;
   const cycle = cardSummary.cycle;
-  const printedStatus = cardSummary.printed === 0n
-    ? 'Tidak ada tagihan tercetak'
-    : cardSummary.remainingPrinted === 0n
-      ? 'Lunas'
-      : `Sisa ${formatIDR(cardSummary.remainingPrinted)}`;
+  const printedStatus = !cycle
+    ? ''
+    : cardSummary.printed === 0n
+      ? 'Belum ada tagihan tercetak'
+      : cardSummary.remainingPrinted === 0n
+        ? `Tercetak ${formatIDR(cardSummary.printed)} · lunas`
+        : `Tercetak ${formatIDR(cardSummary.printed)} · sisa ${formatIDR(cardSummary.remainingPrinted)}`;
   const periodText = cycle
     ? `${formatDate(cycle.periodStart)} – ${formatDate(cycle.periodEnd)}`
     : 'Siklus cetak belum diatur';
@@ -1886,9 +1889,9 @@ export function openCardDetail(cardId) {
   const html = `
     ${sheetHead(card.name, card.issuer ? `${escapeHtml(card.issuer)}${card.last4 ? ` ···· ${escapeHtml(card.last4)}` : ''}` : 'Detail kartu kredit')}
     <div class="card card-pad center" style="margin-bottom:16px">
-      <div class="row-sub">${cycle ? `Tagihan cetak ${formatDate(cycle.close)}` : 'Tagihan reguler'}</div>
-      <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(cardSummary.printed)}</div>
-      <div class="row-sub" style="margin-top:4px">${printedStatus}${cycle ? ` · jatuh tempo ${formatDate(cycle.dueDate)}` : ''}</div>
+      <div class="row-sub">${cycle ? 'Tagihan berjalan' : 'Tagihan reguler'}</div>
+      <div style="font-size:26px;font-weight:700" class="tabular">${formatIDR(cardSummary.regular)}</div>
+      <div class="row-sub" style="margin-top:4px">${printedStatus}${cycle ? ` · JT ${formatDate(cycle.dueDate)}` : ''}</div>
       <div class="progress"><span style="width:${pct}%;background:${escapeHtml(card.color)}"></span></div>
       <div class="progress-label"><span>Limit terpakai ${formatIDR(cardSummary.usedLimit)}</span><span>${pct}% dari ${formatIDR(limit)}</span></div>
     </div>
