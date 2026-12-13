@@ -91,11 +91,13 @@ export function mountInvestments() {
     const series = investmentValueSeries(S().investmentTx, S().investments, from, to, 'year');
     const grid = getComputedStyle(document.body).getPropertyValue('--border').trim() || '#ECEEF2';
     const text = getComputedStyle(document.body).getPropertyValue('--muted').trim() || '#8A9099';
+    const accent = getComputedStyle(document.body).getPropertyValue('--primary').trim() || '#2563EB';
+    const accentSoft = getComputedStyle(document.body).getPropertyValue('--primary-soft').trim() || 'rgba(37,99,235,.12)';
     drawChart('investment-growth-chart', {
       type: 'line',
       data: {
         labels: series.labels,
-        datasets: [{ label: 'Nilai portofolio', data: series.values, borderColor: '#2563EB', backgroundColor: 'rgba(37,99,235,.12)', fill: true, tension: .3, pointRadius: 0, borderWidth: 2 }]
+        datasets: [{ label: 'Nilai portofolio', data: series.values, borderColor: accent, backgroundColor: accentSoft, fill: true, tension: .3, pointRadius: 0, borderWidth: 2 }]
       },
       options: {
         responsive: true, maintainAspectRatio: false,

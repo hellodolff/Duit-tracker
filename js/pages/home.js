@@ -242,6 +242,8 @@ export function mountHome() {
   const bal = balanceSeries(S().pockets, tx, from, to, granularity);
   const grid = getComputedStyle(document.body).getPropertyValue('--border').trim() || '#ECEEF2';
   const text = getComputedStyle(document.body).getPropertyValue('--muted').trim() || '#8A9099';
+  const accent = getComputedStyle(document.body).getPropertyValue('--primary').trim() || '#2563EB';
+  const accentSoft = getComputedStyle(document.body).getPropertyValue('--primary-soft').trim() || 'rgba(37,99,235,.12)';
 
   drawChart('cashflow-chart', {
     type: 'bar',
@@ -266,7 +268,7 @@ export function mountHome() {
     type: 'line',
     data: {
       labels: bal.labels,
-      datasets: [{ label: 'Saldo kas', data: bal.values, borderColor: '#2563EB', backgroundColor: 'rgba(37,99,235,.12)', fill: true, tension: .3, pointRadius: 0, borderWidth: 2 }]
+      datasets: [{ label: 'Saldo kas', data: bal.values, borderColor: accent, backgroundColor: accentSoft, fill: true, tension: .3, pointRadius: 0, borderWidth: 2 }]
     },
     options: {
       responsive: true, maintainAspectRatio: false,

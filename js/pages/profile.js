@@ -4,7 +4,7 @@ import { AUTH_ENABLED, MODE, APP_VERSION, CURRENCY } from '../config.js';
 import { appCtx, header, avatar, iconBox } from '../ui.js';
 import { TX_TYPES } from '../constants.js';
 import {
-  formatIDR, formatDate, escapeHtml, icon, toast, confirmDialog, downloadCSV, openSheet, refreshIcons
+  formatIDR, formatDate, escapeHtml, icon, toast, confirmDialog, downloadCSV, openSheet, closeSheet, refreshIcons
 } from '../utils.js';
 import { debtRemaining, receivableRemaining, goalBalances, cardBalances, installmentSummary } from '../finance.js';
 
@@ -32,7 +32,11 @@ export function renderProfile() {
     </div>
     ${section('Preferensi')}
     <div class="card" style="padding:0 14px">
-      ${switchRow('toggle-theme', 'Mode gelap', 'Tampilan nyaman di malam hari.', u.theme === 'dark' ? 'moon' : 'sun', u.theme === 'dark')}
+      <div class="switch-row" data-action="open-theme" style="cursor:pointer">
+        ${iconBox(u.theme === 'dark' ? 'moon' : 'sun')}
+        <div class="row-main"><div class="row-title">Tema</div><div class="row-sub">${u.theme === 'dark' ? 'Gelap' : 'Terang hangat'}</div></div>
+        <span class="row-chevron">${icon('chevron-right')}</span>
+      </div>
       ${switchRow('toggle-negative', 'Izinkan saldo negatif', 'Nonaktifkan pembatasan saldo wallet.', u.allow_negative ? 'circle-alert' : 'shield-check', !!u.allow_negative)}
       <div class="switch-row">${iconBox('calendar')}<div class="row-main"><div class="row-title">Format tanggal</div><div class="row-sub">Tampilan tanggal di aplikasi</div></div>
         <select class="select" data-action="date-format" style="width:150px;min-height:40px">
@@ -65,12 +69,7 @@ function section(title) {
 export function mountProfile() {
   const root = document.getElementById('root');
   root.querySelector('[data-action="edit-profile"]').onclick = openProfileForm;
-  root.querySelector('[data-action="toggle-theme"]').onclick = async () => {
-    const next = user().theme === 'dark' ? 'light' : 'dark';
-    await auth.updateProfile({ theme: next });
-    applyTheme(next);
-    await appCtx.refresh();
-  };
+  root.querySelector('[data-action="open-theme"]').onclick = openThemeSheet;
   root.querySelector('[data-action="toggle-negative"]').onclick = async () => {
     const next = !user().allow_negative;
     await auth.updateProfile({ allow_negative: next });
@@ -107,7 +106,39 @@ export function mountProfile() {
 
 export function applyTheme(theme) {
   document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#101216' : '#F7F8FA');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#09090B' : '#F7F4F0');
+}
+
+function openThemeSheet() {
+  const current = user().theme;
+  const options = [
+    { value: 'light', name: 'Terang hangat', desc: 'Latar krem, aksen oranye' },
+    { value: 'dark', name: 'Gelap', desc: 'Latar hitam, aksen sky' }
+  ];
+  openSheet(`
+    <div class="sheet-head"><div><h2>Pilih tema</h2><p>Tersimpan di profil dan ikut sinkron antar perangkat.</p></div></div>
+    <div class="theme-list">
+      ${options.map((o) => `
+        <button type="button" class="theme-option ${current === o.value ? 'is-active' : ''}" data-theme-value="${o.value}">
+          <span class="theme-swatch ${o.value}"><i></i><i></i></span>
+          <span class="row-main"><span class="row-title">${o.name}</span><span class="row-sub">${o.desc}</span></span>
+          <span class="theme-check">${icon('check')}</span>
+        </button>`).join('')}
+    </div>`, {
+    onMount(content) {
+      content.querySelectorAll('[data-theme-value]').forEach((btn) => {
+        btn.onclick = async () => {
+          const next = btn.dataset.themeValue;
+          if (next !== user().theme) {
+            await auth.updateProfile({ theme: next });
+            applyTheme(next);
+          }
+          closeSheet();
+          await appCtx.refresh();
+        };
+      });
+    }
+  });
 }
 
 function openProfileForm() {

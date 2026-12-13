@@ -2,7 +2,7 @@
   "appId": "com.ruanguang.app",
   "appName": "Ruang Uang",
   "webDir": "www",
-  "backgroundColor": "#F7F8FA",
+  "backgroundColor": "#F7F4F0",
   "loggingBehavior": "debug",
   "server": {
     "hostname": "localhost",

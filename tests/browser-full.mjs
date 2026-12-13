@@ -152,7 +152,8 @@ try {
 
   // Tema gelap
   await page.locator('[data-nav="profile"]').click();
-  await page.locator('[data-action="toggle-theme"]').click();
+  await page.locator('[data-action="open-theme"]').click();
+  await page.locator('[data-theme-value="dark"]').click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
   await page.locator('[data-nav="home"]').click();
