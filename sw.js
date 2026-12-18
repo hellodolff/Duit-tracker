@@ -1,9 +1,9 @@
-const CACHE = 'ruang-uang-v27';
+const CACHE = 'ruang-uang-v28';
 const SHELL = [
   './', './index.html', './manifest.json',
   './assets/css/styles.css',
   './assets/js/tailwind.js', './assets/js/lucide.js', './assets/js/chart.umd.min.js', './assets/js/supabase.js',
-  './assets/icons/icon-192.png', './assets/icons/icon-512.png', './assets/icons/apple-touch-icon.png', './assets/icons/icon.svg',
+  './assets/icons/duitracker-192.png', './assets/icons/duitracker.png', './assets/icons/apple-touch-icon.png',
   './js/app.js', './js/config.js', './js/constants.js', './js/utils.js', './js/finance.js', './js/prices.js',
   './js/db.js', './js/auth.js', './js/pbkdf2.js', './js/ui.js', './js/forms.js', './js/investment-forms.js',
   './js/pages/home.js', './js/pages/transactions.js', './js/pages/money.js',
