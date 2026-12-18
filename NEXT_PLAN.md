@@ -12,10 +12,7 @@ Semua permintaan upgrade dan update dicatat di file ini dulu. Kode tidak diubah 
 
 ## Antrean
 
-- [ ] 2026-12-18 — Icon PWA memakai `assets/icons/duitracker.png`
-  - Tujuan: icon homescreen Android/desktop dan apple-touch-icon iOS memakai logo D oranye, ukuran icon di manifest sesuai file asli, cache PWA dinaikkan.
-  - File: `manifest.json`, `index.html`, `sw.js`, `assets/icons/make-icons.ps1`, icon hasil generate.
-  - Status: dikerjakan, dirilis di 1.6.4.
+- [ ] _(kosong)_
 
 ## Sedang dikerjakan
 
