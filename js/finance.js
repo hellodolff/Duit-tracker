@@ -604,24 +604,47 @@ export function inPeriod(tx, from, to) {
 
 export function cashFlow(transactions, from, to) {
   let income = 0n;
-  let expense = 0n;
+  let walletExpense = 0n;
+  let cardExpense = 0n;
   for (const tx of transactions) {
     if (!inPeriod(tx, from, to)) continue;
     if (tx.type === 'income') income += big(tx.amount);
-    if (tx.type === 'expense') expense += big(tx.amount);
+    const parts = expenseParts(tx);
+    if (!parts) continue;
+    walletExpense += parts.wallet;
+    cardExpense += parts.card;
   }
-  return { income, expense, net: income - expense };
+  const expense = walletExpense + cardExpense;
+  return { income, walletExpense, cardExpense, expense, net: income - expense };
+}
+
+// Belanja kartu dihitung saat transaksi terjadi; bayar tagihan/angsuran tidak dihitung lagi.
+function expenseParts(tx) {
+  if (tx.type === 'expense') return { wallet: big(tx.amount), card: 0n };
+  if (tx.type === 'card_charge' || tx.type === 'card_installment_charge') return { wallet: 0n, card: big(tx.amount) };
+  if (tx.type === 'card_refund') return { wallet: 0n, card: -big(tx.amount) };
+  return null;
 }
 
 export function breakdown(transactions, type, from, to, categories = []) {
   const totals = new Map();
   for (const tx of transactions) {
-    if (tx.type !== type || !inPeriod(tx, from, to)) continue;
+    if (!inPeriod(tx, from, to)) continue;
+    let amount = 0n;
+    if (type === 'expense') {
+      const parts = expenseParts(tx);
+      if (!parts) continue;
+      amount = parts.wallet + parts.card;
+    } else {
+      if (tx.type !== type) continue;
+      amount = big(tx.amount);
+    }
     const key = tx.category_id || 'uncategorized';
-    totals.set(key, (totals.get(key) || 0n) + big(tx.amount));
+    totals.set(key, (totals.get(key) || 0n) + amount);
   }
-  const grand = [...totals.values()].reduce((s, v) => s + v, 0n);
-  return [...totals.entries()]
+  const entries = [...totals.entries()].filter(([, amount]) => amount > 0n);
+  const grand = entries.reduce((s, [, amount]) => s + amount, 0n);
+  return entries
     .map(([id, amount]) => {
       const custom = categories.find((c) => c.id === id);
       return {
@@ -665,13 +688,14 @@ export function chartSeries(transactions, from, to, granularity = 'month') {
   const expense = new Array(cfg.keys.length).fill(0);
   for (const tx of transactions) {
     if (!inPeriod(tx, from, to)) continue;
-    if (tx.type !== 'income' && tx.type !== 'expense') continue;
     const idx = cfg.keys.indexOf(cfg.keyOf(tx));
     if (idx < 0) continue;
-    if (tx.type === 'income') income[idx] += Number(tx.amount);
-    else expense[idx] += Number(tx.amount);
+    if (tx.type === 'income') { income[idx] += Number(tx.amount); continue; }
+    const parts = expenseParts(tx);
+    if (!parts) continue;
+    expense[idx] += Number(parts.wallet + parts.card);
   }
-  return { labels: cfg.labels, income, expense };
+  return { labels: cfg.labels, income, expense: expense.map((v) => Math.max(0, v)) };
 }
 
 export function balanceSeries(pockets, transactions, from, to, granularity = 'month') {

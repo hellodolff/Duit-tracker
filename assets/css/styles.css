@@ -129,6 +129,7 @@ svg { display: block; }
 }
 .hero-label { font-size: 12px; opacity: .75; letter-spacing: .3px; }
 .hero-amount { font-size: clamp(24px, 8vw, 32px); font-weight: 700; letter-spacing: -.8px; margin-top: 4px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.hero-sub { display: flex; flex-direction: column; gap: 1px; font-size: 12px; opacity: .85; margin-top: 6px; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .hero-foot { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 18px; padding-top: 14px; border-top: 1px solid rgba(128,128,128,.35); }
 .hero-foot div { flex: 1 1 54px; min-width: 54px; }
 .hero-foot span { display: block; font-size: 11px; opacity: .75; }
@@ -142,6 +143,7 @@ svg { display: block; }
 .stat-label { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .stat-label svg { width: 14px; height: 14px; }
 .stat-value { font-size: clamp(15px, 4.4vw, 18px); font-weight: 650; margin-top: 6px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.stat-split { display: flex; flex-direction: column; font-size: 11px; margin-top: 4px; color: var(--muted); line-height: 1.4; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .stat-delta { font-size: 11px; margin-top: 4px; color: var(--muted); }
 .delta-up { color: var(--success); }
 .delta-down { color: var(--danger); }

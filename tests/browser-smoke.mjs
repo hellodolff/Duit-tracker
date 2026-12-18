@@ -163,8 +163,17 @@ try {
 
   await page.reload({ waitUntil: 'networkidle' });
   await page.waitForSelector('.hero-amount');
-  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp650.000');
-  log('persistence after reload', 'ok');
+  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp500.000');
+  const heroSub = await page.locator('.hero-sub').innerText();
+  assert.match(heroSub, /Total kas Rp650\.000/);
+  assert.match(heroSub, /Di kantong Rp150\.000/);
+  const expenseStat = page.locator('.stat-grid .stat-card').filter({ hasText: 'Pengeluaran' }).first();
+  assert.match(await expenseStat.innerText(), /Rp500\.000/);
+  assert.match(await page.locator('.hero-foot').innerText(), /Rp500\.000/);
+  const expenseSplit = await expenseStat.locator('.stat-split').innerText();
+  assert.match(expenseSplit, /Wallet Rp250\.000/);
+  assert.match(expenseSplit, /Kartu kredit Rp250\.000/);
+  log('home shows available cash and combined expense', 'ok');
 
   // Cicilan: pembelian baru, jadwal, pembayaran, dan pengaruh kas.
   await page.locator('[data-nav="money"]').click();
@@ -200,7 +209,12 @@ try {
   await page.waitForFunction(() => !document.getElementById('sheet').classList.contains('is-open'), null, { timeout: 10000 });
 
   await page.locator('[data-nav="home"]').click();
-  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp600.000');
+  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp450.000');
+  const expenseStatAfter = page.locator('.stat-grid .stat-card').filter({ hasText: 'Pengeluaran' }).first();
+  assert.match(await expenseStatAfter.innerText(), /Rp600\.000/);
+  const splitAfter = await expenseStatAfter.locator('.stat-split').innerText();
+  assert.match(splitAfter, /Wallet Rp250\.000/);
+  assert.match(splitAfter, /Kartu kredit Rp350\.000/);
   log('installment creates bill, payment reduces cash', 'ok');
 
   // Penyesuaian saldo wallet: menambah kas tanpa mengubah pemasukan/pengeluaran.
@@ -212,7 +226,7 @@ try {
   await fillMoney('25000');
   await submitSheet();
   await page.locator('[data-nav="home"]').click();
-  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp625.000');
+  assert.equal((await page.locator('.hero-amount').innerText()).trim(), 'Rp475.000');
   const incomeStat = page.locator('.stat-grid .stat-card').filter({ hasText: 'Pemasukan' }).first();
   assert.match(await incomeStat.innerText(), /Rp1\.000\.000/);
   log('wallet adjustment changes cash but not income', 'ok');

@@ -5,7 +5,7 @@ import {
   openSheet, closeSheet, refreshIcons, toast
 } from '../utils.js';
 import {
-  computePocketBalances, totalCash, cashFlow, breakdown, chartSeries, balanceSeries,
+  computePocketBalances, totalCash, availableBalances, totalAllocated, cashFlow, breakdown, chartSeries, balanceSeries,
   replayInvestments, investmentMetrics, netWorth, debtRemaining, receivableRemaining,
   goalBalances, goalPct, cardBalances, cardAvailableLimit, cardStatementSummary, totalCardBills,
   installmentSummary, installmentRemainingTotal
@@ -67,12 +67,15 @@ function summaryHtml(cash, current, previous, pockets, balances, goals, recent) 
     });
     return sum + s.regular + s.due;
   }, 0n);
+  const available = totalCash(availableBalances(balances, S().goalAllocations));
+  const allocated = totalAllocated(S().goalAllocations);
   return `
     <div class="home-summary">
     <div class="home-kpis">
     <div class="hero">
-      <div class="hero-label">TOTAL SALDO KAS</div>
-      <div class="hero-amount">${formatIDR(cash)}</div>
+      <div class="hero-label">DANA TERSEDIA</div>
+      <div class="hero-amount">${formatIDR(available)}</div>
+      <div class="hero-sub"><span>Total kas ${formatIDR(cash)}</span><span>Di kantong ${formatIDR(allocated)}</span></div>
       <div class="hero-foot">
         <div><span>Masuk bulan ini</span><strong>${formatIDR(current.income)}</strong></div>
         <div><span>Keluar bulan ini</span><strong>${formatIDR(current.expense)}</strong></div>
@@ -80,7 +83,7 @@ function summaryHtml(cash, current, previous, pockets, balances, goals, recent) 
     </div>
     <div class="stat-grid">
       <div class="stat-card"><div class="stat-label">${icon('arrow-down-left')} Pemasukan</div><div class="stat-value">${formatIDR(current.income)}</div>${deltaHtml(current.income, previous.income)}</div>
-      <div class="stat-card"><div class="stat-label">${icon('arrow-up-right')} Pengeluaran</div><div class="stat-value">${formatIDR(current.expense)}</div>${deltaHtml(current.expense, previous.expense)}</div>
+      <div class="stat-card"><div class="stat-label">${icon('arrow-up-right')} Pengeluaran</div><div class="stat-value">${formatIDR(current.expense)}</div><div class="stat-split"><span>Wallet ${formatIDR(current.walletExpense)}</span><span>Kartu kredit ${formatIDR(current.cardExpense)}</span></div>${deltaHtml(current.expense, previous.expense)}</div>
     </div>
     <div class="stat-card kpi-extra"><div class="stat-label">${icon('credit-card')} Tagihan kartu</div><div class="stat-value">${formatIDR(cardBillTotal)}</div><div class="stat-delta">termasuk cicilan</div></div>
     </div>
@@ -193,7 +196,7 @@ function analyticsHtml() {
     </div>
     <div class="stat-grid">
       <div class="stat-card"><div class="stat-label">${icon('arrow-down-left')} Pemasukan</div><div class="stat-value">${formatIDR(flow.income)}</div>${deltaHtml(flow.income, prevFlow.income).replace('bulan lalu', 'periode lalu')}</div>
-      <div class="stat-card"><div class="stat-label">${icon('arrow-up-right')} Pengeluaran</div><div class="stat-value">${formatIDR(flow.expense)}</div>${deltaHtml(flow.expense, prevFlow.expense).replace('bulan lalu', 'periode lalu')}</div>
+      <div class="stat-card"><div class="stat-label">${icon('arrow-up-right')} Pengeluaran</div><div class="stat-value">${formatIDR(flow.expense)}</div><div class="stat-split"><span>Wallet ${formatIDR(flow.walletExpense)}</span><span>Kartu kredit ${formatIDR(flow.cardExpense)}</span></div>${deltaHtml(flow.expense, prevFlow.expense).replace('bulan lalu', 'periode lalu')}</div>
       <div class="stat-card"><div class="stat-label">${icon('activity')} Arus kas</div><div class="stat-value ${flow.net >= 0n ? 'text-success' : 'text-danger'}">${formatIDR(flow.net)}</div></div>
       <div class="stat-card"><div class="stat-label">${icon('layers-3')} Aset investasi</div><div class="stat-value">${formatIDR(invValue)}</div></div>
     </div>

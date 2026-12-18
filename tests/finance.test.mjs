@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computePocketBalances, projectedBalances, totalCash, debtRemaining,
-  receivableRemaining, replayInvestments, investmentMetrics, cashFlow, netWorth,
+  receivableRemaining, replayInvestments, investmentMetrics, cashFlow, breakdown, chartSeries, netWorth,
   investmentValueSeries, goalBalances, availableBalances, allocatedByWallet,
   totalAllocated, goalPct, goalMonthlySuggestion, cardBalances, cardAvailableLimit,
   cardBillSummary, totalCardBills, projectedCardBalances, installmentSummary,
@@ -47,6 +47,35 @@ test('utang bukan pemasukan, pembayaran utang bukan pengeluaran', () => {
   const flow = cashFlow(rows, new Date('2026-01-01'), new Date('2026-01-31'));
   assert.equal(flow.income, 0n);
   assert.equal(flow.expense, 0n);
+});
+
+test('pengeluaran gabungan wallet + kartu kredit: belanja dan cicilan masuk, refund mengurangi, bayar tagihan tidak', () => {
+  const rows = [
+    tx('t1', 'income', 1000000, 'cash', { category_id: 'salary' }),
+    tx('t2', 'expense', 250000, 'cash', { category_id: 'food' }),
+    tx('t3', 'card_charge', 300000, null, { category_id: 'shopping', credit_card_id: 'card-1' }),
+    tx('t4', 'card_installment_charge', 100000, null, { category_id: 'shopping', credit_card_id: 'card-1' }),
+    tx('t5', 'card_refund', 50000, null, { credit_card_id: 'card-1' }),
+    tx('t6', 'card_payment', 100000, 'cash', { credit_card_id: 'card-1' }),
+    tx('t7', 'card_installment_payment', 50000, 'cash', { credit_card_id: 'card-1' })
+  ];
+  const from = new Date('2026-01-01');
+  const to = new Date('2026-01-31');
+  const flow = cashFlow(rows, from, to);
+  assert.equal(flow.income, 1000000n);
+  assert.equal(flow.walletExpense, 250000n);
+  assert.equal(flow.cardExpense, 350000n);
+  assert.equal(flow.expense, 600000n);
+  assert.equal(flow.net, 400000n);
+
+  const cats = breakdown(rows, 'expense', from, to);
+  assert.deepEqual(cats.map((c) => [c.id, c.amount, c.pct]), [
+    ['shopping', 400000n, 62],
+    ['food', 250000n, 38]
+  ]);
+
+  const series = chartSeries(rows, from, to, 'month');
+  assert.equal(series.expense.reduce((sum, value) => sum + value, 0), 600000);
 });
 
 test('piutang mengurangi kas, penerimaan menambah kas', () => {

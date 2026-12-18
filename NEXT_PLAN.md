@@ -12,7 +12,10 @@ Semua permintaan upgrade dan update dicatat di file ini dulu. Kode tidak diubah 
 
 ## Antrean
 
-- [ ] _(kosong)_
+- [ ] 2026-12-18 — Beranda: kartu saldo kas pakai Dana tersedia; pengeluaran gabung wallet + kartu kredit
+  - Tujuan: hero menampilkan Dana tersedia (besar) dengan Total kas dan Di kantong (kecil). Kartu Pengeluaran, hero, grafik, dan rincian kategori memakai total belanja kartu (belanja + cicilan - refund), dengan rincian kecil Wallet / Kartu kredit di kartu Pengeluaran.
+  - File: `js/finance.js`, `js/pages/home.js`, `assets/css/styles.css`, `tests/finance.test.mjs`, `tests/browser-smoke.mjs`.
+  - Status: sudah di-ACC, dirilis di 1.6.3.
 
 ## Sedang dikerjakan
 
