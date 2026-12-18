@@ -12,10 +12,7 @@ Semua permintaan upgrade dan update dicatat di file ini dulu. Kode tidak diubah 
 
 ## Antrean
 
-- [ ] 2026-12-18 — Perbaiki tampilan Analitik di Beranda untuk mobile
-  - Tujuan: layout sesuai lebar mobile, penempatan di dalam kartu rapi, tidak ada teks tumpuk atau terpotong.
-  - File: `js/pages/home.js`, `assets/css/styles.css`.
-  - Status: sedang dikerjakan, termasuk dalam rilis hari ini.
+- [ ] _(kosong)_
 
 ## Sedang dikerjakan
 
