@@ -182,7 +182,7 @@ function analyticsHtml() {
     <div class="hero">
       <div class="hero-label">NET WORTH</div>
       <div class="hero-amount">${formatIDR(worth.total)}</div>
-      <div class="hero-foot">
+      <div class="hero-foot hero-foot-grid">
         <div><span>Kas</span><strong>${formatIDR(cash)}</strong></div>
         <div><span>Investasi</span><strong>${formatIDR(invValue)}</strong></div>
         <div><span>Piutang</span><strong>${formatIDR(recvTotal)}</strong></div>

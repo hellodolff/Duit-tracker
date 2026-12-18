@@ -133,6 +133,9 @@ svg { display: block; }
 .hero-foot div { flex: 1 1 54px; min-width: 54px; }
 .hero-foot span { display: block; font-size: 11px; opacity: .75; }
 .hero-foot strong { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hero-foot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.hero-foot-grid div { min-width: 0; }
+.hero-foot-grid strong { display: block; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
 
 .stat-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
 .stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
@@ -217,9 +220,9 @@ svg { display: block; }
 .legend i { width: 8px; height: 8px; border-radius: 3px; display: inline-block; margin-right: 5px; }
 
 .bar-list { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
-.bar-item-top { display: flex; justify-content: space-between; font-size: 12px; gap: 12px; }
-.bar-item-top b { font-weight: 600; }
-.bar-item-top span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.bar-item-top { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; gap: 12px; }
+.bar-item-top b { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-item-top span { color: var(--muted); font-variant-numeric: tabular-nums; flex: 0 0 auto; white-space: nowrap; }
 .bar-track { height: 6px; background: var(--surface-2); border-radius: 99px; margin-top: 6px; overflow: hidden; }
 .bar-fill { height: 100%; border-radius: 99px; }
 
@@ -438,6 +441,7 @@ textarea.input { min-height: 80px; resize: vertical; }
 
   /* Konten lebih lebar dan multi-kolom. */
   .page .stat-grid { grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .page .hero-foot-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .quick-actions { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
   .home-summary { display: block; }
   .home-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
