@@ -16,4 +16,4 @@ Semua permintaan upgrade dan update dicatat di file ini dulu. Kode tidak diubah 
 
 ## Sedang dikerjakan
 
-- [ ] 2026-12-22 - Scan struk pengeluaran: foto struk dibaca Gemini lewat Edge Function `receipt-scan`, hasilnya mengisi form pengeluaran baru dan belanja kartu kredit (nominal, tanggal, catatan/keterangan, kategori kalau cocok). Tidak muncul saat ubah transaksi dan saat jenis Refund. Foto tidak disimpan. File: `supabase/functions/receipt-scan/index.ts`, `js/receipt.js`, `js/forms.js`, `js/config.js`, `js/app.js`, `tests/`.
+- [ ] _(kosong)_
