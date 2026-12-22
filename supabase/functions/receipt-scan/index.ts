@@ -49,6 +49,20 @@ function normalize(payload: any) {
   return { amount, date, merchant, category };
 }
 
+const MODEL = "gemini-3.5-flash-lite";
+
+function callGemini(apiKey: string, payload: string) {
+  return fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      signal: AbortSignal.timeout(25000),
+      body: payload,
+    },
+  );
+}
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Gunakan POST." }, 405);
@@ -69,28 +83,26 @@ serve(async (req) => {
       : [];
     const prompt = PROMPT.replace("{CATEGORIES}", categories.length ? categories.join(", ") : "(tidak ada)");
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        signal: AbortSignal.timeout(25000),
-        body: JSON.stringify({
-          contents: [{
-            parts: [
-              { text: prompt },
-              { inlineData: { mimeType, data: image } },
-            ],
-          }],
-          generationConfig: {
-            temperature: 0,
-            responseMimeType: "application/json",
-            responseSchema: SCHEMA,
-            thinkingConfig: { thinkingBudget: 0 },
-          },
-        }),
+    const payload = JSON.stringify({
+      contents: [{
+        parts: [
+          { text: prompt },
+          { inlineData: { mimeType, data: image } },
+        ],
+      }],
+      generationConfig: {
+        temperature: 0,
+        responseMimeType: "application/json",
+        responseSchema: SCHEMA,
       },
-    );
+    });
+
+    let res = await callGemini(apiKey, payload);
+    if (res.status === 503) {
+      await res.body?.cancel();
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      res = await callGemini(apiKey, payload);
+    }
 
     if (res.status === 429) return json({ error: "Kuota Gemini habis atau terlalu sering. Coba lagi nanti." }, 429);
     if (!res.ok) {
