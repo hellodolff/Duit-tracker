@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { appCtx, iconBox, signedAmount } from './ui.js';
+import { applyReceipt, mountReceiptScan, receiptScanMarkup } from './receipt.js';
 import {
   INCOME_CATEGORIES, EXPENSE_CATEGORIES, TX_TYPES, POCKET_COLORS, WALLET_ICONS,
   GOAL_COLORS, GOAL_ICONS, CARD_COLORS, CARD_ICONS
@@ -121,6 +122,7 @@ function newId() { return uuid(); }
 export function openSimpleTransaction(type, txId = null, preset = {}) {
   const tx = txId ? S().transactions.find((t) => t.id === txId) : null;
   const isIncome = type === 'income';
+  const canScan = type === 'expense' && !tx;
   const amountValue = preset.amount ?? tx?.amount ?? '';
   const categoryId = preset.category_id || tx?.category_id || (isIncome ? 'salary' : 'food');
   const pocketId = preset.pocket_id || tx?.pocket_id || S().pockets[0]?.id;
@@ -128,6 +130,7 @@ export function openSimpleTransaction(type, txId = null, preset = {}) {
   const noteValue = preset.note ?? tx?.note ?? '';
   const html = `
     ${sheetHead(tx ? 'Ubah transaksi' : isIncome ? 'Tambah pemasukan' : 'Tambah pengeluaran', 'Nominal dalam Rupiah, tanpa desimal.')}
+    ${canScan ? receiptScanMarkup() : ''}
     <form>
       ${field('Nominal (Rp)', moneyInput(amountValue))}
       ${field('Kategori', categoryOptions(type, categoryId))}
@@ -145,6 +148,7 @@ export function openSimpleTransaction(type, txId = null, preset = {}) {
     </form>`;
   openSheet(html, {
     onMount(content) {
+      if (canScan) mountReceiptScan(content, { onResult: (receipt) => applyReceipt(content.querySelector('form'), receipt) });
       content.querySelector('[data-action="add-category"]').onclick = () => {
         const values = Object.fromEntries(new FormData(content.querySelector('form')).entries());
         openCategoryForm(type, (id) => openSimpleTransaction(type, tx?.id || null, { ...values, category_id: id }));
@@ -1208,11 +1212,13 @@ export function openCardChargeForm(cardId, txId = null, type = 'card_charge') {
     toast('Tambahkan kartu kredit terlebih dahulu.', 'error');
     return;
   }
+  const canScan = !tx && !isRefund;
   const html = `
     ${sheetHead(
       isRefund ? 'Catat refund kartu' : 'Catat belanja kartu',
       isRefund ? 'Refund mengurangi tagihan kartu tanpa menambah kas.' : 'Belanja kartu menambah tagihan, bukan mengurangi kas.'
     )}
+    ${canScan ? receiptScanMarkup() : ''}
     <form>
       ${field('Kartu', cardOptions(selectedCard))}
       ${field('Nominal (Rp)', moneyInput(tx?.amount || ''))}
@@ -1234,6 +1240,7 @@ export function openCardChargeForm(cardId, txId = null, type = 'card_charge') {
     </form>`;
   openSheet(html, {
     onMount(content) {
+      if (canScan) mountReceiptScan(content, { onResult: (receipt) => applyReceipt(content.querySelector('form'), receipt) });
       let selectedType = type;
       const titleEl = content.querySelector('.sheet-head h2');
       const descEl = content.querySelector('.sheet-head p');
@@ -1241,6 +1248,8 @@ export function openCardChargeForm(cardId, txId = null, type = 'card_charge') {
         btn.onclick = () => {
           selectedType = btn.dataset.kind;
           content.querySelectorAll('.card-kind').forEach((b) => b.classList.toggle('active', b === btn));
+          const scanButton = content.querySelector('[data-scan-receipt]');
+          if (scanButton) scanButton.style.display = selectedType === 'card_refund' ? 'none' : '';
           if (titleEl) titleEl.textContent = selectedType === 'card_refund' ? 'Catat refund kartu' : 'Catat belanja kartu';
           if (descEl) {
             descEl.textContent = selectedType === 'card_refund'

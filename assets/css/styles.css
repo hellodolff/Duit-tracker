@@ -570,3 +570,29 @@ textarea.input { min-height: 80px; resize: vertical; }
     -webkit-appearance: none; appearance: none;
   }
 }
+
+/* Scan struk: tombol, pesan hasil, dan layar baca di dalam sheet */
+.receipt-scan-btn { margin-bottom: 14px; }
+.receipt-scan-btn svg { color: var(--primary); }
+.receipt-msg { border-radius: 12px; padding: 10px 12px; font-size: 12px; line-height: 1.45; margin-bottom: 14px; }
+.receipt-msg[hidden] { display: none; }
+.receipt-msg.ok { background: var(--primary-soft); color: var(--ink); }
+.receipt-msg.bad { background: var(--danger-soft); color: var(--danger); }
+.sheet-content.is-scanning > :not(.receipt-loading) { display: none; }
+.receipt-loading { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 26px 0 30px; text-align: center; }
+.receipt-loading[hidden] { display: none; }
+.receipt-loading span { font-size: 12px; color: var(--muted); }
+.receipt-slip {
+  width: 64px; height: 78px; border-radius: 4px; background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border); position: relative;
+}
+.receipt-slip::before {
+  content: ""; position: absolute; left: 10px; right: 10px; top: 14px; height: 3px; border-radius: 99px;
+  background: var(--border); box-shadow: 0 9px 0 var(--border), 0 18px 0 var(--border), 0 27px 0 var(--border), 0 36px 0 var(--border);
+}
+.receipt-slip::after { content: ""; position: absolute; left: 10px; right: 10px; top: 56px; height: 4px; border-radius: 99px; background: var(--primary); opacity: .65; }
+.receipt-spinner {
+  width: 38px; height: 38px; border-radius: 50%; border: 3px solid var(--primary-soft); border-top-color: var(--primary);
+  animation: receipt-spin .8s linear infinite;
+}
+@keyframes receipt-spin { to { transform: rotate(360deg); } }
